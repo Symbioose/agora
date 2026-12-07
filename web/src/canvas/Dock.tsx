@@ -17,6 +17,7 @@ import {
   SquareTerminal,
   StickyNote,
   Undo2,
+  WandSparkles,
 } from "lucide-react";
 import { HarnessIcon } from "@/components/HarnessIcon";
 import { useViewport, useReactFlow } from "@xyflow/react";
@@ -103,6 +104,7 @@ export function Dock({
   canUndo,
   canRedo,
   onFitView,
+  onTidy,
   onZoom,
   dictation,
   hand,
@@ -117,6 +119,8 @@ export function Dock({
   canUndo: boolean;
   canRedo: boolean;
   onFitView: () => void;
+  /** Re-arrange every node along its links (layout.ts), one undo step. */
+  onTidy: () => void;
   onZoom: (dir: 1 | -1) => void;
   hand: boolean;
   onToggleHand: () => void;
@@ -274,6 +278,9 @@ export function Dock({
         </DockButton>
         <DockButton title="Fit everything on screen" onClick={onFitView}>
           <Maximize className="size-[18px]" />
+        </DockButton>
+        <DockButton title="Tidy up — arrange along the links" hint="Ctrl+Z undoes it" onClick={onTidy}>
+          <WandSparkles className="size-[18px]" />
         </DockButton>
       </div>
     </div>

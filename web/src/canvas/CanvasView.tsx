@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { api, type PresencePeer, type Project, type Session } from "@/api";
 import { serverEvents, tabClientId } from "@/events";
 import { useCurrentUser } from "@/auth/userContext";
+import { tidyLayout } from "./layout";
 import type { TerminalHandle } from "@/terminal/TerminalView";
 import { QuickKeys } from "@/terminal/QuickKeys";
 import { type ComposerLaunchBody } from "@/components/Composer";
@@ -1062,6 +1063,30 @@ function CanvasInner(
   }, [nodes, edgeSignature, links]);
 
 
+  // ---- tidy up -----------------------------------------------------------
+  // One click: every visible node re-placed along the edges on screen (links,
+  // spawns, file pins). Persisted and broadcast like a drag, and ONE undo step.
+  const tidy = useCallback(() => {
+    const visible = nodesRef.current.filter((n) => !n.hidden);
+    const pos = tidyLayout(
+      visible.map((n) => ({
+        id: n.id,
+        x: n.position.x,
+        y: n.position.y,
+        w: num(n.width) ?? n.measured?.width ?? num(n.style?.width) ?? 400,
+        h: num(n.height) ?? n.measured?.height ?? num(n.style?.height) ?? 300,
+      })),
+      edges.map((e) => ({ source: e.source, target: e.target }))
+    );
+    for (const [id, p] of pos) {
+      markDirty(id);
+      queueLivePos(id, p);
+    }
+    lastPushRef.current = 0; // force a history snapshot: undo = the old layout
+    setNodes((prev) => prev.map((n) => (pos.has(n.id) ? { ...n, position: pos.get(n.id)! } : n)));
+    setTimeout(() => rf.fitView({ duration: 500, padding: 0.12, maxZoom: 1 }), 60);
+  }, [edges, markDirty, queueLivePos, rf]);
+
   // ---- live cursor broadcast ---------------------------------------------
   // World coords so peers see the cursor pinned to the canvas whatever their
   // own pan/zoom. ~25 msg/s max; the server relays to same-project peers only.
@@ -1310,6 +1335,7 @@ function CanvasInner(
           }}
           onToggleHand={() => setHandTool((v) => !v)}
           onFitView={() => rf.fitView({ duration: 400, padding: 0.15, maxZoom: 1 })}
+          onTidy={tidy}
           onZoom={(dir) => (dir > 0 ? rf.zoomIn({ duration: 150 }) : rf.zoomOut({ duration: 150 }))}
           dictation={dictation}
         />
