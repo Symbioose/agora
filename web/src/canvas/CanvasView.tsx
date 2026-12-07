@@ -1029,8 +1029,10 @@ function CanvasInner(
         type: "floating",
         source: nodeBySession.get(s.parent_id!)!,
         target: nodeBySession.get(s.id)!,
-        animated: true,
-        style: { stroke: "#8b5cf6", strokeWidth: 1.5, opacity: 0.5 },
+        // a spawn IS a link (peek.ts: parent and child may read/send each
+        // other from birth), so it looks like one: same solid green as a
+        // hand-drawn link, not the old dashed purple that meant "decoration"
+        style: { stroke: "#34d399", strokeWidth: 2 },
       }));
     const ids = new Set(nodes.map((n) => n.id));
     const fileLinks: Edge[] = nodes
@@ -1042,8 +1044,8 @@ function CanvasInner(
         target: n.id,
         style: { stroke: "#38bdf8", strokeWidth: 1.2, opacity: 0.45 },
       }));
-    // hand-drawn links: solid and brighter than the derived ones, because
-    // these are the only edges that MEAN something to the agents
+    // hand-drawn links: with spawn edges, the only edges that MEAN something
+    // to the agents (file links stay faint and blue)
     const drawn: Edge[] = links
       .filter((l) => ids.has(l.source) && ids.has(l.target))
       .map((l) => ({
