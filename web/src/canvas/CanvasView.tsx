@@ -91,6 +91,10 @@ const NODE_DEFAULTS: Record<Exclude<CanvasNodeType, "terminal">, { w: number; h:
 };
 
 const TERMINAL_SIZE = { w: 640, h: 420 };
+/** A terminal Martin opens himself is one he works in: wide enough (~120
+ *  columns) for Claude Code's full layout. Workers an agent spawns keep the
+ *  small card — a hub with fifteen of them must still fit on screen. */
+const OPENED_TERMINAL_SIZE = { w: 960, h: 620 };
 
 export interface CanvasHandle {
   focusSession: (sessionId: string) => void;
@@ -518,14 +522,15 @@ function CanvasInner(
         // deterministic: two clients racing to place this session produce the
         // SAME node id, so the server merge dedupes instead of accumulating
         const nodeId = `term-${s.id}`;
+        const size = s.parent_id ? TERMINAL_SIZE : OPENED_TERMINAL_SIZE;
         markDirty(nodeId);
         next = [
           ...next,
           {
             id: nodeId,
             type: "terminal",
-            position: findFreeSpot(next, TERMINAL_SIZE),
-            style: { width: TERMINAL_SIZE.w, height: TERMINAL_SIZE.h },
+            position: findFreeSpot(next, size),
+            style: { width: size.w, height: size.h },
             dragHandle: ".node-drag-handle",
             data: { sessionId: s.id },
           },
