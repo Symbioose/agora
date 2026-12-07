@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { api } from "@/api";
 import { HarnessAvatar } from "@/components/HarnessAvatar";
 import { TerminalView } from "@/terminal/TerminalView";
+import { AccountBadge } from "@/components/AccountBadge";
 import { useCanvasApi } from "../context";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -164,6 +165,7 @@ export const TerminalNode = memo(function TerminalNode({ id, data, selected }: N
           <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground/70">
             {session?.project_path?.split("/").pop() ?? ""}
           </span>
+          {session && <AccountBadge session={session} />}
           <button
             title="Fork — duplicates the terminal (same conversation for claude)"
             onClick={() => ctx.forkSession(sessionId)}

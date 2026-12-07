@@ -25,6 +25,7 @@ export interface SessionRow {
   /** Per-session bearer for the hook channel. The `agora` CLI presents this
    *  instead of the one global secret, so a session can only act as itself. */
   hook_token?: string | null;
+  account?: string | null;
 }
 
 let db: Database.Database;
@@ -123,6 +124,7 @@ export function initDb(): Database.Database {
     // set = a deliberate one-to-one interruption (`agora ask`), null = the board
     `ALTER TABLE chat_messages ADD COLUMN to_session TEXT`,
     `ALTER TABLE sessions ADD COLUMN hook_token TEXT`,
+    `ALTER TABLE sessions ADD COLUMN account TEXT`,
     // The room clock. `deadline` is what the humans are racing (a hackathon's
     // submission time) and is purely informational. `expires_at` is when the
     // room's COMPUTE is released — see projects.expire().
@@ -156,17 +158,22 @@ function dropChatFeature() {
 export const sessions = {
   insert(row: SessionRow) {
     db.prepare(
-      `INSERT INTO sessions (id, name, project_path, harness, command, status, agent_state, created_at, last_activity, claude_session_id, parent_id, hook_token)
-       VALUES (@id, @name, @project_path, @harness, @command, @status, @agent_state, @created_at, @last_activity, @claude_session_id, @parent_id, @hook_token)`
+      `INSERT INTO sessions (id, name, project_path, harness, command, status, agent_state, created_at, last_activity, claude_session_id, parent_id, hook_token, account)
+       VALUES (@id, @name, @project_path, @harness, @command, @status, @agent_state, @created_at, @last_activity, @claude_session_id, @parent_id, @hook_token, @account)`
     ).run({
       claude_session_id: null,
       parent_id: null,
+      // null = launched before accounts were per terminal: the project's
+      account: null,
       // minted here rather than at the call sites: every session must have one,
       // and a session created down some path that forgot would silently be
       // unable to use the fleet CLI
       hook_token: crypto.randomBytes(24).toString("base64url"),
       ...row,
     });
+  },
+  setAccount(id: string, account: string) {
+    db.prepare(`UPDATE sessions SET account = ? WHERE id = ?`).run(account, id);
   },
   setHookToken(id: string, token: string) {
     db.prepare(`UPDATE sessions SET hook_token = ? WHERE id = ?`).run(token, id);

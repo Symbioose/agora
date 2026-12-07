@@ -4,6 +4,7 @@ import { classify } from "../claudeHooks.js";
 import { broadcast, addEventClient } from "../events.js";
 import { actingSession, allowedEmail, colorForEmail, ownerDisplayName } from "../auth.js";
 import { sendPush } from "../push.js";
+import { relaunchIfPending } from "./sessions.js";
 
 export async function hookRoutes(app: FastifyInstance) {
   // Claude Code hook payloads arrive here (see claudeHooks.ts).
@@ -38,6 +39,8 @@ export async function hookRoutes(app: FastifyInstance) {
         });
       }
     }
+    // a session moved to another account mid-turn switches now that it is done
+    if (req.params.event === "Stop") setTimeout(() => void relaunchIfPending(row.id), 1500);
     return { ok: true };
   });
 

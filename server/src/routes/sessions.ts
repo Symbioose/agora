@@ -12,7 +12,8 @@ import { writeHookSettings, removeHookSettings } from "../claudeHooks.js";
 import { broadcast, trackUserSocket } from "../events.js";
 import { actingSession, getAuthUser, scopeAllows } from "../auth.js";
 import { withinRoot } from "../paths.js";
-import { configDirFor } from "../accounts.js";
+import { configDirFor, list as listAccounts, accountsRoot } from "../accounts.js";
+import { isHost } from "../host.js";
 import { CredentialsRequired, QuotaExceeded, assertSessionQuota, claudeEnvFor } from "../tenants.js";
 import { sandboxEnv, wrapCommand } from "../sandbox.js";
 
@@ -58,6 +59,39 @@ interface CreateBody {
   text?: string;
   model?: string;
   mode?: string;
+}
+
+function fleetRulesFor(name: string): string {
+  return (
+      `You are the session "${name}" of the agora fleet on this project. Fleet rules: ` +
+      `(1) nothing you type in your reply is seen by anyone — talking to the fleet means ` +
+      `RUNNING a shell command; ` +
+      `(2) you speak only in your own name (${name}), never on behalf of another session; ` +
+      `(3) \`agora chat "…"\` posts to the project BOARD, which interrupts NOBODY — it is an ` +
+      `announcement, and an @ in it delivers nothing. \`agora board\` reads it: do that before ` +
+      `touching shared files, because nobody will push it to you; ` +
+      `(4) a LINK drawn between two terminals on the canvas is what lets their agents deal with ` +
+      `each other, and it grants both halves: \`agora read <name>\` sees what they are doing without ` +
+      `interrupting them, \`agora send <name> "…"\` writes into their terminal and costs them a turn. ` +
+      `\`agora read\` with no name lists who you are linked to; ` +
+      `(5) always READ before you SEND — reading costs you a turn and them nothing, sending costs ` +
+      `them theirs. Send only what only they can answer, never to inform; ` +
+      `(5b) THE PLAN. \`agora plan\` is the shared list of what this project needs, and it is the ` +
+      `one thing humans and every other agent here read too. Before you start a piece of work, ` +
+      `\`agora plan claim <id>\` it — a task has exactly one holder, so if the claim is refused ` +
+      `somebody is already on it and you must pick something else rather than duplicate them. ` +
+      `Never work on an unclaimed task: two agents inventing overlapping mechanisms for the same ` +
+      `job is the most expensive way this fleet fails, and it is not visible until both are done. ` +
+      `\`agora plan add "<what needs doing>"\` when you discover work that is not listed, ` +
+      `\`agora plan done <id> "<what the next person needs to know>"\` when it is finished — that note ` +
+      `stays on the task and is handed to whoever claims it next, which is the only way what you ` +
+      `learned outlives your session; and \`agora plan block <id> "<why>"\` the moment you are stuck — ` +
+      `a blocked task can be taken over, a silently abandoned one cannot; ` +
+      `(6) when a message is relayed into your terminal, answer only if you are genuinely the ` +
+      `right one to, then end your turn and resume your own task — do not acknowledge for the ` +
+      `sake of it, and never copy @ mentions quoted inside instructions; ` +
+      `(7) \`agora\` with no argument lists your other tools (notify, spawn, read, send, artifact, pc).`
+  );
 }
 
 /** The rules for a session running on a project's shared checkout. Each of
@@ -122,10 +156,9 @@ export async function spawnSession(opts: {
   const name = opts.name?.trim() || pickMythName();
   // Which Claude account this terminal signs in as. Per project, so `agora
   // spawn` and forks inherit it without anyone having to think about it.
+  const account = projectSettings.account(opts.cwd) ?? "";
   const configDir =
-    opts.accountConfigDir !== undefined
-      ? opts.accountConfigDir
-      : configDirFor(projectSettings.account(opts.cwd));
+    opts.accountConfigDir !== undefined ? opts.accountConfigDir : configDirFor(account);
   // Both checks happen BEFORE anything is written or spawned, for the same
   // reason: a half-created session is worse than a refusal.
   assertSessionQuota(opts.cwd);
@@ -149,35 +182,7 @@ export async function spawnSession(opts: {
     // spelled out at the system level, for every session, every time.
     // Three tiers, and the reason for them, because an agent that treats every
     // channel as broadcast is exactly what made a busy project unusable.
-    const fleetRules =
-      `You are the session "${name}" of the agora fleet on this project. Fleet rules: ` +
-      `(1) nothing you type in your reply is seen by anyone — talking to the fleet means ` +
-      `RUNNING a shell command; ` +
-      `(2) you speak only in your own name (${name}), never on behalf of another session; ` +
-      `(3) \`agora chat "…"\` posts to the project BOARD, which interrupts NOBODY — it is an ` +
-      `announcement, and an @ in it delivers nothing. \`agora board\` reads it: do that before ` +
-      `touching shared files, because nobody will push it to you; ` +
-      `(4) a LINK drawn between two terminals on the canvas is what lets their agents deal with ` +
-      `each other, and it grants both halves: \`agora read <name>\` sees what they are doing without ` +
-      `interrupting them, \`agora send <name> "…"\` writes into their terminal and costs them a turn. ` +
-      `\`agora read\` with no name lists who you are linked to; ` +
-      `(5) always READ before you SEND — reading costs you a turn and them nothing, sending costs ` +
-      `them theirs. Send only what only they can answer, never to inform; ` +
-      `(5b) THE PLAN. \`agora plan\` is the shared list of what this project needs, and it is the ` +
-      `one thing humans and every other agent here read too. Before you start a piece of work, ` +
-      `\`agora plan claim <id>\` it — a task has exactly one holder, so if the claim is refused ` +
-      `somebody is already on it and you must pick something else rather than duplicate them. ` +
-      `Never work on an unclaimed task: two agents inventing overlapping mechanisms for the same ` +
-      `job is the most expensive way this fleet fails, and it is not visible until both are done. ` +
-      `\`agora plan add "<what needs doing>"\` when you discover work that is not listed, ` +
-      `\`agora plan done <id> "<what the next person needs to know>"\` when it is finished — that note ` +
-      `stays on the task and is handed to whoever claims it next, which is the only way what you ` +
-      `learned outlives your session; and \`agora plan block <id> "<why>"\` the moment you are stuck — ` +
-      `a blocked task can be taken over, a silently abandoned one cannot; ` +
-      `(6) when a message is relayed into your terminal, answer only if you are genuinely the ` +
-      `right one to, then end your turn and resume your own task — do not acknowledge for the ` +
-      `sake of it, and never copy @ mentions quoted inside instructions; ` +
-      `(7) \`agora\` with no argument lists your other tools (notify, spawn, read, send, artifact, pc).`;
+    const fleetRules = fleetRulesFor(name);
     // Working-tree rules, learnt BEFORE the first command. Every session on a
     // project shares one checkout, so this is the only thing standing between
     // agents and each other's uncommitted work.
@@ -207,6 +212,13 @@ export async function spawnSession(opts: {
     last_activity: Date.now(),
     parent_id: opts.parentId ?? null,
     hook_token: hookToken,
+    // the login terminal passes its own dir: record the account it really is
+    account:
+      opts.accountConfigDir !== undefined
+        ? opts.accountConfigDir
+          ? path.basename(opts.accountConfigDir)
+          : ""
+        : account,
   };
   await tmux.createSession({
     id,
@@ -234,6 +246,116 @@ function stripAnsi(s: string): string {
   // eslint-disable-next-line no-control-regex
   return s.replace(/\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]/g, "");
 }
+
+/** Bring a session back in a fresh tmux; for claude, on the same conversation
+ *  with the rules, model and mode it was launched with. No-op while alive. */
+async function reviveTmux(row: SessionRow): Promise<void> {
+  if (await tmux.hasSession(row.id)) return;
+  const token = sessions.ensureHookToken(row.id);
+  let command = row.command;
+  if (row.harness === "claude") {
+    const parts = [`claude --settings ${writeHookSettings(row.id, token)}`];
+    if (row.claude_session_id && /^[\w-]+$/.test(row.claude_session_id))
+      parts.push(`--resume ${row.claude_session_id}`);
+    // only a session launched with the fleet rules gets them back
+    if (row.command.includes("--append-system-prompt"))
+      parts.push(
+        `--append-system-prompt ${shellQuote(`${fleetRulesFor(row.name)} ${sharedTreeRules(row.project_path)}`)}`
+      );
+    const model = / --model ([\w.-]+)/.exec(row.command)?.[1];
+    const mode = / --permission-mode (bypassPermissions|acceptEdits)/.exec(row.command)?.[1];
+    if (model) parts.push(`--model ${model}`);
+    if (mode) parts.push(`--permission-mode ${mode}`);
+    command = parts.join(" ");
+  }
+  const configDir = configDirFor(row.account ?? projectSettings.account(row.project_path));
+  const tenantEnv = claudeEnvFor(row.project_path, row.harness);
+  const launcher = writeLauncher(row.id, command, {
+    cwd: row.project_path,
+    claudeConfigDir: tenantEnv.CLAUDE_CONFIG_DIR ?? configDir,
+  });
+  await tmux.createSession({
+    id: row.id,
+    cwd: row.project_path,
+    command: `bash -l ${launcher}`,
+    env: {
+      AGORA_SESSION_ID: row.id,
+      AGORA_SESSION_TOKEN: token,
+      ...sandboxEnv(),
+      ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}),
+      // last, so it wins: reviving is a spawn too
+      ...tenantEnv,
+    },
+  });
+  sessions.setStatus(row.id, "running");
+}
+
+// ---- switching a terminal's Claude account (ported from argos) -------------
+// Credentials are read at launch, so a running agent changes account by being
+// relaunched on the same conversation. A busy one is asked about, or switched
+// at the end of its turn.
+const pendingRelaunch = new Set<string>();
+const isBusy = (row: SessionRow) =>
+  row.agent_state === "working" || row.agent_state === "needs_approval";
+
+async function relaunch(row: SessionRow): Promise<void> {
+  await tmux.killSession(row.id);
+  try {
+    await reviveTmux(row);
+    sessions.setAgentState(row.id, "unknown");
+  } catch (err) {
+    sessions.setStatus(row.id, "exited");
+    throw err;
+  }
+}
+
+/** At the end of a turn: relaunch a session that was moved while it worked. */
+export async function relaunchIfPending(id: string): Promise<void> {
+  if (!pendingRelaunch.delete(id)) return;
+  const row = sessions.get(id);
+  if (!row || row.status !== "running" || !(await tmux.hasSession(id))) return;
+  await relaunch(row).catch(() => {});
+  broadcast({ type: "sessions_changed" });
+}
+
+type SwitchResult = "relaunched" | "deferred" | "stored" | "busy";
+
+async function switchSessionAccount(
+  row: SessionRow,
+  account: string,
+  busy: "ask" | "now" | "defer"
+): Promise<SwitchResult> {
+  const alive = row.archived_at == null && (await tmux.hasSession(row.id));
+  const current = row.account ?? projectSettings.account(row.project_path) ?? "";
+  if (!alive || current === account) {
+    sessions.setAccount(row.id, account);
+    if (!alive) pendingRelaunch.delete(row.id);
+    return "stored";
+  }
+  // without a conversation id a relaunch would start over: never do that
+  if (!row.claude_session_id) throw new Error(`${row.name} has no conversation to resume yet`);
+  if (isBusy(row) && busy === "ask") return "busy";
+  sessions.setAccount(row.id, account);
+  if (isBusy(row) && busy === "defer") {
+    pendingRelaunch.add(row.id);
+    return "deferred";
+  }
+  await relaunch({ ...row, account });
+  return "relaunched";
+}
+
+/** Sessions launched before accounts were per terminal: read the account off
+ *  the live process once, so the badge says what really bills. */
+export async function backfillSessionAccounts(): Promise<void> {
+  for (const row of sessions.all()) {
+    if (row.account != null || row.harness !== "claude" || row.status !== "running") continue;
+    const dir = await tmux.paneEnv(row.id, "CLAUDE_CONFIG_DIR");
+    if (dir === undefined) continue;
+    sessions.setAccount(row.id, dir && path.dirname(dir) === accountsRoot() ? path.basename(dir) : "");
+  }
+}
+
+const knownAccount = (id: string) => listAccounts().some((a) => a.id === id && a.loggedIn);
 
 export async function sessionRoutes(app: FastifyInstance) {
   // CredentialsRequired is a refusal, not a crash: answer 402 with the message
@@ -346,6 +468,61 @@ export async function sessionRoutes(app: FastifyInstance) {
     return { session, forkedConversation: row.harness === "claude" && !!row.claude_session_id };
   });
 
+  app.post<{ Params: { id: string }; Body: { account?: string; force?: boolean } }>(
+    "/api/sessions/:id/account",
+    async (req, reply) => {
+      if (!isHost(req.authUser)) return reply.code(403).send({ error: "host only" });
+      const row = sessions.get(req.params.id);
+      if (!row || !scopeAllows(req.authUser, row.project_path))
+        return reply.code(404).send({ error: "not found" });
+      if (row.harness !== "claude")
+        return reply.code(400).send({ error: "only a claude terminal signs in to an account" });
+      const account = req.body?.account ?? "";
+      if (!knownAccount(account)) return reply.code(400).send({ error: "account not signed in" });
+      let result: SwitchResult;
+      try {
+        result = await switchSessionAccount(row, account, req.body?.force ? "now" : "ask");
+      } catch (err) {
+        return reply.code(400).send({ error: (err as Error).message });
+      }
+      if (result === "busy") return reply.code(409).send({ error: "busy" });
+      broadcast({ type: "sessions_changed" });
+      return { ok: true, account, relaunched: result === "relaunched" };
+    }
+  );
+
+  // every Claude terminal of a project onto one account: idle ones now, busy
+  // ones at the end of their turn, stopped ones on their next start
+  app.post<{ Body: { project?: string; account?: string } }>(
+    "/api/projects/account/apply",
+    async (req, reply) => {
+      if (!isHost(req.authUser)) return reply.code(403).send({ error: "host only" });
+      const project = req.body?.project;
+      const account = req.body?.account ?? "";
+      if (!project || !scopeAllows(req.authUser, project))
+        return reply.code(400).send({ error: "unknown project" });
+      if (!knownAccount(account)) return reply.code(400).send({ error: "account not signed in" });
+      const rows = sessions.all().filter((r) => r.project_path === project && r.harness === "claude");
+      const relaunching: string[] = [];
+      const deferred: string[] = [];
+      let stored = 0;
+      for (const row of rows) {
+        try {
+          const result = await switchSessionAccount(row, account, "defer");
+          if (result === "relaunched") relaunching.push(row.name);
+          else if (result === "deferred") deferred.push(row.name);
+          else stored++;
+        } catch {
+          // no conversation yet: it keeps its account
+        }
+      }
+      projectSettings.setAccount(project, account || null);
+      broadcast({ type: "accounts_changed", project }, { project });
+      broadcast({ type: "sessions_changed" });
+      return { relaunching, deferred, stored };
+    }
+  );
+
   // Archive: park a session to resume later. The tmux session is killed but
   // keeps its claude session id (captured from hook payloads) so --resume can
   // revive the conversation.
@@ -364,42 +541,7 @@ export async function sessionRoutes(app: FastifyInstance) {
     const row = sessions.get(req.params.id);
     if (!row || row.archived_at == null || !scopeAllows(req.authUser, row.project_path))
       return reply.code(404).send({ error: "not found" });
-    if (!(await tmux.hasSession(row.id))) {
-      let command = row.command;
-      if (row.harness === "claude") {
-        // resume the same Claude conversation where it left off
-        const settingsFile = writeHookSettings(row.id, sessions.ensureHookToken(row.id));
-        command = row.claude_session_id
-          ? `claude --resume ${row.claude_session_id} --settings ${settingsFile}`
-          : `claude --settings ${settingsFile}`;
-      }
-      const launcher = writeLauncher(row.id, command, {
-        cwd: row.project_path,
-        claudeConfigDir:
-          claudeEnvFor(row.project_path, row.harness).CLAUDE_CONFIG_DIR ??
-          configDirFor(projectSettings.account(row.project_path)),
-      });
-      await tmux.createSession({
-        id: row.id,
-        cwd: row.project_path,
-        command: `bash -l ${launcher}`,
-        env: {
-          AGORA_SESSION_ID: row.id,
-          // reviving reuses the session's own token, minting one if the row
-          // predates the column
-          AGORA_SESSION_TOKEN: sessions.ensureHookToken(row.id),
-          ...sandboxEnv(),
-          // a revived session must sign in as the same account it always did
-          ...(configDirFor(projectSettings.account(row.project_path))
-            ? { CLAUDE_CONFIG_DIR: configDirFor(projectSettings.account(row.project_path))! }
-            : {}),
-          // reviving is a spawn too: the same rule has to hold, or unarchiving
-          // would be a way to get a session running as the server
-          ...claudeEnvFor(row.project_path, row.harness),
-        },
-      });
-      sessions.setStatus(row.id, "running");
-    }
+    await reviveTmux(row);
     sessions.setArchived(row.id, null);
     sessions.touch(row.id);
     broadcast({ type: "sessions_changed" });

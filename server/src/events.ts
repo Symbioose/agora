@@ -1,3 +1,4 @@
+import { isHost } from "./host.js";
 import type { WebSocket } from "ws";
 import { scopeAllows, type AuthUser } from "./auth.js";
 import { keepAlive } from "./heartbeat.js";
@@ -161,13 +162,14 @@ export function addEventClient(ws: WebSocket, user: AuthUser) {
 
 /** Broadcast to every dashboard — optionally restricted so scoped guests
  *  never see other projects' traffic (chat/canvas) or the owner's inbox. */
-export function broadcast(event: object, scope?: { project?: string; ownerOnly?: boolean }) {
+export function broadcast(event: object, scope?: { project?: string; ownerOnly?: boolean; hostOnly?: boolean }) {
   const payload = JSON.stringify(event);
   for (const [ws, meta] of clients) {
     if (ws.readyState !== ws.OPEN) continue;
     if (scope) {
       const u = meta.user;
       if (scope.ownerOnly && u.role !== "owner") continue;
+      if (scope.hostOnly && !isHost(u)) continue;
       // Ask the same function every HTTP route asks, rather than re-deriving
       // the answer from `role` here. This filter used to constrain guests only,
       // so with open signup every tenant — all of them role "owner" — received

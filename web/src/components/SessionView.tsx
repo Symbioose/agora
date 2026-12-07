@@ -4,6 +4,7 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { cn } from "@/lib/utils";
 import { api, type Session } from "@/api";
 import { HarnessAvatar } from "./HarnessAvatar";
+import { AccountBadge } from "./AccountBadge";
 import { TerminalView } from "@/terminal/TerminalView";
 import { Button } from "./ui/button";
 
@@ -84,6 +85,8 @@ export function SessionView({
             {label}
           </span>
         )}
+        <span className="ml-auto" />
+        <AccountBadge session={session} />
       </header>
 
       <div className="terminal-surface min-h-0 flex-1">

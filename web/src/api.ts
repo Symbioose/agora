@@ -1,4 +1,5 @@
 export interface Session {
+  account?: string | null;
   id: string;
   name: string;
   project_path: string;
@@ -111,7 +112,91 @@ export interface AgoraNotification {
   read_at: number | null;
 }
 
+export interface UsageWindow {
+  kind: "session" | "weekly" | "weekly_model" | "other";
+  label: string;
+  scope: string | null;
+  percent: number;
+  resetsAt: number | null;
+  active: boolean;
+  severity: "normal" | "warning" | "critical";
+}
+
+/** Plan usage of one account — a Claude identity or the Codex login. */
+export interface UsageAccount {
+  provider: "claude" | "codex";
+  id: string;
+  label: string;
+  email: string | null;
+  plan: string | null;
+  loggedIn: boolean;
+  fetchedAt: number | null;
+  error: string | null;
+  windows: UsageWindow[];
+}
+
+export interface UsageSnapshot {
+  accounts: UsageAccount[];
+  polledAt: number | null;
+}
+
+/** One of the heaviest processes on the server, tied to its agora session
+ *  when it has one. */
+export interface SystemProcess {
+  pid: number;
+  name: string;
+  rss: number;
+  cpu: number | null;
+  session: { id: string; name: string } | null;
+}
+
+/** The machine's vitals, sampled every few seconds. Bytes throughout. */
+export interface SystemSample {
+  at: number;
+  cpus: number;
+  cpu: number | null;
+  load: [number, number, number];
+  mem: { total: number; used: number; available: number };
+  swap: { total: number; used: number };
+  /** Percent of the last minute stalled on memory / cpu; null without PSI. */
+  pressure: { memory: number | null; cpu: number | null };
+  disk: { total: number; used: number; available: number; path: string };
+  top: SystemProcess[];
+}
+
+export interface ArtifactEntry {
+  name: string;
+  title: string;
+  kind: "page" | "image" | "video" | "pdf" | "doc" | "data" | "other";
+  size: number;
+  updated_at: number;
+  project: string | null;
+  session: string | null;
+}
+
 export const api = {
+  usage: () => fetch("/api/usage").then((r) => json<UsageSnapshot>(r)),
+  refreshUsage: () => fetch("/api/usage/refresh", { method: "POST" }).then((r) => json<UsageSnapshot>(r)),
+  system: () => fetch("/api/system").then((r) => json<SystemSample>(r)),
+  artifacts: () => fetch("/api/artifacts").then((r) => json<{ artifacts: ArtifactEntry[] }>(r)),
+  shareArtifact: (name: string) =>
+    fetch(`/api/artifacts/${encodeURIComponent(name)}/share`, { method: "POST" }).then((r) => json<{ path: string }>(r)),
+  setSessionAccount: (id: string, account: string, force = false) =>
+    fetch(`/api/sessions/${id}/account`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account, force }),
+    }).then(async (r) =>
+      r.status === 409 && !force
+        ? { ok: false as const, relaunched: false }
+        : json<{ ok: true; relaunched: boolean }>(r)
+    ),
+  applyProjectAccount: (project: string, account: string) =>
+    fetch("/api/projects/account/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, account }),
+    }).then((r) => json<{ relaunching: string[]; deferred: string[]; stored: number }>(r)),
   listFiles: (project: string, dir = "") =>
     fetch(
       `/api/files?project=${encodeURIComponent(project)}&dir=${encodeURIComponent(dir)}`

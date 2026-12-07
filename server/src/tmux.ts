@@ -153,3 +153,15 @@ export async function capturePane(id: string, lines = 2000): Promise<string> {
   ]);
   return stdout;
 }
+
+/** A variable as the pane's process really has it; undefined = unreadable. */
+export async function paneEnv(id: string, name: string): Promise<string | undefined> {
+  try {
+    const { stdout } = await exec("tmux", ["-L", config.tmuxSocket, "list-panes", "-t", `=agora-${id}`, "-F", "#{pane_pid}"]);
+    const fs = await import("node:fs/promises");
+    const env = await fs.readFile(`/proc/${Number(stdout.split("\n")[0])}/environ`, "utf8");
+    return env.split("\0").find((v) => v.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
+  } catch {
+    return undefined;
+  }
+}

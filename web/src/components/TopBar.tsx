@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   BellIcon,
   EyeIcon,
@@ -8,6 +8,7 @@ import {
   PlusIcon,
   SearchIcon,
   WaypointsIcon,
+  LibraryIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api, type AgoraNotification, type AuthUser, type PresencePeer, type Project, type Session } from "@/api";
@@ -18,6 +19,8 @@ import { SharePanel } from "./SharePanel";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { AccountPicker } from "./AccountPicker";
+import { UsageGauge } from "./UsagePanel";
+import { ArtifactsPanel } from "./ArtifactsPanel";
 
 function projectName(path: string) {
   return path.split("/").filter(Boolean).pop() ?? "~";
@@ -102,6 +105,7 @@ export function TopBar({
 }) {
   // scoped guest: one project is their whole world — no nav, no wall, no inbox
   const locked = user?.role === "guest" && !!user.project;
+  const [gallery, setGallery] = useState(false);
   // Pills = ACTIVE projects only (>=1 non-archived session) plus the one on
   // screen. Everything else waits in the + menu — the bar is a working set,
   // not a directory listing.
@@ -300,6 +304,20 @@ export function TopBar({
             Search sessions — archived ones too (⌘K)
           </TooltipPopup>
         </Tooltip>
+        {!locked && (
+          <button
+            type="button"
+            onClick={() => setGallery(true)}
+            aria-label="Artifacts"
+            title="Artifacts"
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <LibraryIcon className="size-3.5" />
+          </button>
+        )}
+        {/* the server refuses anyone but the host; the gauge stays empty then */}
+        {!locked && user?.role === "owner" && <UsageGauge />}
+        <ArtifactsPanel activeProject={activeProject} open={gallery} onOpenChange={setGallery} />
         {!locked && (
           <ArchiveTray
             sessions={sessions}

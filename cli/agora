@@ -212,6 +212,13 @@ function artifact(argv) {
   const dir = path.join(dataDir, "artifacts");
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(file, path.join(dir, name));
+  // where it came from, for the gallery; best effort, never fails a publish
+  try {
+    const metaDir = path.join(dataDir, "artifact-meta");
+    fs.mkdirSync(metaDir, { recursive: true });
+    const meta = { session_id: env("SESSION_ID") ?? null, cwd: process.cwd() };
+    fs.writeFileSync(path.join(metaDir, `${name}.json`), JSON.stringify(meta));
+  } catch {}
   const url = `${origin()}/artifacts/${name}`;
   // signed by default: the owner opens these on a phone or from Slack, where
   // his session cookie does not exist. --private prints the bare URL, which

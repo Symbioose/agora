@@ -11,7 +11,7 @@ import http from "node:http";
 import { config, openSignup, socketDir, socketPath } from "./config.js";
 import { initDb } from "./db.js";
 import { ensureTmuxServer } from "./tmux.js";
-import { sessionRoutes } from "./routes/sessions.js";
+import { sessionRoutes, backfillSessionAccounts } from "./routes/sessions.js";
 import { projectRoutes } from "./routes/projects.js";
 import { hookRoutes } from "./routes/hooks.js";
 import { canvasRoutes } from "./routes/canvas.js";
@@ -29,6 +29,10 @@ import { tenantRoutes } from "./routes/tenant.js";
 import { planRoutes } from "./routes/plan.js";
 import { spectateRoutes } from "./routes/spectate.js";
 import { reelRoutes } from "./routes/reel.js";
+import { supervisionRoutes } from "./routes/supervision.js";
+import * as system from "./system.js";
+import * as usage from "./usage.js";
+import { artifactRoutes } from "./routes/artifacts.js";
 import { sweep } from "./rooms.js";
 import { initAuthDb, authRoutes, requireAuth, hookSecret, gatePath } from "./auth.js";
 import { googleAuthRoutes } from "./googleAuth.js";
@@ -141,6 +145,8 @@ async function main() {
   await app.register(planRoutes);
   await app.register(spectateRoutes);
   await app.register(reelRoutes);
+  await app.register(supervisionRoutes);
+  await app.register(artifactRoutes);
 
   // pasted/dropped files (auth-gated in requireAuth, like /artifacts)
   fs.mkdirSync(uploadsDir(), { recursive: true });
@@ -209,6 +215,9 @@ async function main() {
   }, 60_000).unref();
 
   await app.listen({ host: config.host, port: config.port });
+  await backfillSessionAccounts();
+  system.start();
+  usage.start();
 
   // A second door on a unix socket, for the agents' own traffic.
   //
