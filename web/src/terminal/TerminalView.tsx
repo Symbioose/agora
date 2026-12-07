@@ -157,6 +157,11 @@ export const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalV
         // xclip shim) — send Ctrl+V so Claude Code ingests the actual image
         // ([Image #1]), not a path. Other files keep the typed-path flow.
         if (pasteable) sendInputRef.current("\x16");
+        // A pasted path must arrive as a PASTE where the app asked for one:
+        // Codex's composer attaches an image from a pasted path, and only
+        // recognises it as a path when it lands in one bracketed chunk.
+        else if (term.modes.bracketedPasteMode)
+          sendInputRef.current(`\x1b[200~${path}\x1b[201~ `);
         else sendInputRef.current(`${path} `);
       } catch {
         term.write(`\r\n\x1b[31m[agora] upload failed: ${name}\x1b[0m\r\n`);

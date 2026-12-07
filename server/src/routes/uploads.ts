@@ -75,7 +75,12 @@ export async function uploadRoutes(app: FastifyInstance) {
       return {
         path: path.join(dir, file), // absolute path — what Claude reads
         url: `/uploads/${row.id}/${file}`, // served URL — what the UI shows
-        pasteable: Boolean(mime), // true → client sends Ctrl+V instead of the path
+        // true → client sends Ctrl+V instead of the path. Claude only: the
+        // xclip shim is how Claude Code reads a clipboard on a headless box;
+        // Codex talks X11 directly and times out — but attaches an image
+        // whose PATH is pasted into its composer ([Image #1]), like a shell
+        // takes a path. So every other harness gets the path.
+        pasteable: Boolean(mime) && row.harness === "claude",
       };
     }
   );
