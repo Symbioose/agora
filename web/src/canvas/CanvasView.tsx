@@ -958,7 +958,7 @@ function CanvasInner(
         harness,
         text: "",
         mode: "bypassPermissions",
-        projectPath: projects.find((p) => p.path === canvasId)?.name,
+        projectPath: projects.find((p) => p.path === canvasId)?.path,
       });
     },
     [onCreateSession, projects, canvasId]
@@ -1339,6 +1339,11 @@ function CanvasInner(
                   icon: <HarnessIcon harness="gemini" size={14} />,
                   label: "New Gemini",
                   run: () => menuSession("gemini"),
+                },
+                {
+                  icon: <HarnessIcon harness="devin" size={14} />,
+                  label: "New Devin",
+                  run: () => menuSession("devin"),
                 },
                 {
                   icon: <SquareTerminal className="size-3.5 text-muted-foreground" />,

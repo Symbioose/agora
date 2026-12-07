@@ -4,6 +4,7 @@ import claudeSvg from "@/assets/brands/claude.svg?raw";
 import codexSvg from "@/assets/brands/codex.svg?raw";
 import geminiSvg from "@/assets/brands/gemini.svg?raw";
 import opencodeSvg from "@/assets/brands/opencode.svg?raw";
+import devinSvg from "@/assets/brands/devin.svg?raw";
 import { cn } from "@/lib/utils";
 
 /** Official brand marks (svgl.app), embedded inline. Shell keeps a glyph. */
@@ -12,6 +13,7 @@ const BRAND_SVGS: Record<string, string> = {
   codex: codexSvg,
   gemini: geminiSvg,
   opencode: opencodeSvg,
+  devin: devinSvg,
 };
 
 export function HarnessIcon({

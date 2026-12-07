@@ -33,6 +33,7 @@ export const HARNESS_LABEL: Record<string, string> = {
   codex: "codex",
   opencode: "opencode",
   gemini: "gemini",
+  devin: "devin",
 };
 
 export const MODELS = ["default", "fable", "opus", "sonnet", "haiku"];
@@ -193,7 +194,7 @@ export function Composer({
       // already taken, and a parallel burst would hand out the same one twice
       for (let i = 0; i < count; i++) {
         await onLaunch({
-          projectPath: selected?.name,
+          projectPath: selected?.path,
           text: t,
           model: model === "default" ? undefined : model,
           mode,
