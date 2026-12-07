@@ -26,7 +26,18 @@ interface ClientMessage {
  * tmux stops reading, output buffers server-side instead of overflowing
  * xterm.js's 50MB write buffer, which silently drops data.
  */
+/** Ctrl+Z (SUSP) in an agent session is a dead end: the launcher exec's the
+ *  harness with no shell behind it, so once Claude Code has "suspended"
+ *  itself nothing can type `fg`, and the card looks dead (Martin hit it on
+ *  artemis). A shell session keeps job control; an agent session never had
+ *  any, so the byte is dropped before it reaches the pty. */
+const SUSP = "\x1a";
+export function stripSuspend(harness: string | undefined, d: string): string {
+  return harness && harness !== "shell" && d.includes(SUSP) ? d.replaceAll(SUSP, "") : d;
+}
+
 export function bridgeSession(ws: WebSocket, sessionId: string, cols: number, rows: number) {
+  const harness = sessions.get(sessionId)?.harness;
   const { file, args } = attachArgs(sessionId);
   const term = pty.spawn(file, args, {
     name: "xterm-256color",
@@ -73,7 +84,8 @@ export function bridgeSession(ws: WebSocket, sessionId: string, cols: number, ro
     switch (msg.t) {
       case "i":
         if (typeof msg.d === "string") {
-          term.write(msg.d);
+          const d = stripSuspend(harness, msg.d);
+          if (d) term.write(d);
           sessions.touch(sessionId);
         }
         break;
