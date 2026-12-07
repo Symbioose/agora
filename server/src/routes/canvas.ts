@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { canvas } from "../db.js";
+import { canvas, sessions } from "../db.js";
 import { scopeAllows } from "../auth.js";
 import { broadcast } from "../events.js";
 
@@ -27,6 +27,20 @@ function pruneTomb(tomb: Record<string, number> | undefined): Record<string, num
   return out;
 }
 
+/** A session's own terminal node (`term-<sessionId>`) lives as long as the
+ *  session does: a client whose session list missed it (stale, reconnecting)
+ *  removed it, the tombstone then refused every re-add, and each open client
+ *  re-placed it in turn — agents blinking and jumping across the canvas. */
+function sessionAlive(nodeId: string): boolean {
+  return nodeId.startsWith("term-") && !!sessions.get(nodeId.slice(5));
+}
+
+function liveTomb(tomb: Record<string, number> | undefined): Record<string, number> {
+  const out = pruneTomb(tomb);
+  for (const id of Object.keys(out)) if (sessionAlive(id)) delete out[id];
+  return out;
+}
+
 /** Per-node merge: keep the stored doc, replace only the nodes this client
  *  actually touched (dirty), drop the ones it removed. Two people dragging
  *  different nodes at once both win — full-doc last-write-wins made the
@@ -34,9 +48,9 @@ function pruneTomb(tomb: Record<string, number> | undefined): Record<string, num
 function mergeDoc(base: DocLike, incoming: DocLike, dirty: string[], removed: string[]): DocLike {
   const inNodes = new Map((incoming.nodes ?? []).map((n) => [n.id, n]));
   const dirtySet = new Set(dirty);
-  const removedSet = new Set(removed);
-  const tomb = pruneTomb(base.tomb);
-  for (const id of removed) tomb[id] = Date.now();
+  const removedSet = new Set(removed.filter((id) => !sessionAlive(id)));
+  const tomb = liveTomb(base.tomb);
+  for (const id of removedSet) tomb[id] = Date.now();
   const out: NodeLike[] = [];
   const seen = new Set<string>();
   for (const n of base.nodes ?? []) {
@@ -107,7 +121,7 @@ export async function canvasRoutes(app: FastifyInstance) {
       if (data) {
         try {
           const base = JSON.parse(data) as DocLike;
-          const tomb = pruneTomb(base.tomb);
+          const tomb = liveTomb(base.tomb);
           for (const n of (toStore.nodes ?? [])) if (n?.id) delete tomb[n.id];
           toStore = { ...toStore, tomb };
         } catch {}
