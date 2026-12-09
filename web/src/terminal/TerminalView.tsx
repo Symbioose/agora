@@ -176,6 +176,13 @@ export const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalV
     // the user's clipboard. Returning false makes xterm ignore the key, so the
     // browser pastes into the hidden textarea and the listener below runs.
     term.attachCustomKeyEventHandler((ev) => {
+      // Cmd+Delete (Mac) erases the whole input line, as in a native terminal:
+      // the browser sends xterm a plain Backspace, so send Ctrl+U ourselves.
+      if (ev.type === "keydown" && ev.key === "Backspace" && ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+        ev.preventDefault();
+        sendInputRef.current("\x15");
+        return false;
+      }
       if (
         ev.type === "keydown" &&
         (ev.key === "v" || ev.key === "V") &&
