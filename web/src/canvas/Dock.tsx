@@ -64,7 +64,7 @@ function DockButton({
             aria-label={title}
             aria-pressed={active}
             className={cn(
-              "flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-all",
+              "flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-all",
               "hover:bg-accent hover:text-foreground active:scale-95",
               "disabled:pointer-events-none disabled:opacity-25",
               active &&
@@ -87,7 +87,7 @@ function DockButton({
 
 /** Thin rule between groups — the dock used to be ten buttons in a row with no
  *  telling which belonged together. */
-const Sep = () => <span className="mx-1 h-6 w-px shrink-0 bg-border" />;
+const Sep = () => <span className="my-0.5 h-px w-5 shrink-0 bg-border" />;
 
 /**
  * The canvas dock: create · tools · history · view.
@@ -132,6 +132,7 @@ export function Dock({
   const rf = useReactFlow();
 
   return (
+    <>
     <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex flex-col items-center gap-2.5">
       {/* What an armed tool is waiting for. A mode with no visible instruction
           is a mode you forget you are in. */}
@@ -148,21 +149,22 @@ export function Dock({
         </div>
       )}
 
-      <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-border bg-card/80 p-1.5 shadow-[0_16px_48px_-12px_rgb(0_0_0/60%)] backdrop-blur-xl">
+    </div>
+    <div className="pointer-events-none absolute inset-y-0 left-3 z-10 flex items-center">
+      <div className="pointer-events-auto flex flex-col items-center gap-0.5 rounded-xl border border-border bg-card/80 p-1 shadow-[0_16px_48px_-12px_rgb(0_0_0/60%)] backdrop-blur-xl">
         {/* create */}
         <Menu>
           <MenuTrigger
             render={
               <button
                 aria-label="Add to the canvas"
-                className="flex h-9 items-center gap-1.5 rounded-xl bg-primary pl-2.5 pr-3 text-sm font-medium text-primary-foreground transition-all hover:bg-primary/90 active:scale-95"
+                className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground text-primary-foreground transition-all hover:bg-primary/90 active:scale-95"
               >
                 <Plus className="size-4" />
-                New
               </button>
             }
           />
-          <MenuPopup side="top" align="start" className="min-w-52">
+          <MenuPopup side="right" align="start" className="min-w-52">
             <MenuSub>
               <MenuSubTrigger>
                 <Bot className="size-3.5 text-foreground" /> Agents
@@ -223,7 +225,7 @@ export function Dock({
           onClick={onToggleHand}
           active={hand}
         >
-          <Hand className="size-[18px]" />
+          <Hand className="size-4" />
         </DockButton>
         <DockButton
           title={link ? "Link tool — click two terminals" : "Link two terminals"}
@@ -231,7 +233,7 @@ export function Dock({
           onClick={onToggleLink}
           active={link}
         >
-          <Link2 className="size-[18px]" />
+          <Link2 className="size-4" />
         </DockButton>
         {dictation.supported && (
           <DockButton
@@ -240,7 +242,7 @@ export function Dock({
             active={dictation.active}
             tone="live"
           >
-            <Mic className="size-[18px]" />
+            <Mic className="size-4" />
           </DockButton>
         )}
 
@@ -248,24 +250,24 @@ export function Dock({
 
         {/* history */}
         <DockButton title="Undo" hint="Ctrl+Z" onClick={onUndo} disabled={!canUndo}>
-          <Undo2 className="size-[18px]" />
+          <Undo2 className="size-4" />
         </DockButton>
         <DockButton title="Redo" hint="Ctrl+Shift+Z" onClick={onRedo} disabled={!canRedo}>
-          <Redo2 className="size-[18px]" />
+          <Redo2 className="size-4" />
         </DockButton>
 
         <Sep />
 
         {/* view */}
         <DockButton title="Zoom out" onClick={() => onZoom(-1)}>
-          <Minus className="size-[18px]" />
+          <Minus className="size-4" />
         </DockButton>
         <Tooltip>
           <TooltipTrigger
             render={
               <button
                 onClick={() => rf.zoomTo(1, { duration: 200 })}
-                className="h-9 w-14 shrink-0 rounded-xl text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="h-6 w-9 shrink-0 rounded-md text-[10px] font-medium tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -274,15 +276,16 @@ export function Dock({
           <TooltipPopup>Reset to 100%</TooltipPopup>
         </Tooltip>
         <DockButton title="Zoom in" onClick={() => onZoom(1)}>
-          <Plus className="size-[18px]" />
+          <Plus className="size-4" />
         </DockButton>
         <DockButton title="Fit everything on screen" onClick={onFitView}>
-          <Maximize className="size-[18px]" />
+          <Maximize className="size-4" />
         </DockButton>
         <DockButton title="Tidy up — arrange along the links" hint="Ctrl+Z undoes it" onClick={onTidy}>
-          <WandSparkles className="size-[18px]" />
+          <WandSparkles className="size-4" />
         </DockButton>
       </div>
     </div>
+    </>
   );
 }
