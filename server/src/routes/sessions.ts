@@ -612,6 +612,29 @@ export async function sessionRoutes(app: FastifyInstance) {
     return { session: row };
   });
 
+  // `agora close <name>`: an agent parks a terminal it summoned itself (or one
+  // summoned further down the tree). Same effect as Archive in the UI — the
+  // conversation stays resumable — but never reaches a session it did not start.
+  app.post<{ Body: { session_id?: string; name?: string } }>("/api/hooks/close", async (req, reply) => {
+    const caller = actingSession(req, req.body?.session_id);
+    if (!caller) return reply.code(404).send({ error: "unknown session" });
+    const name = String(req.body?.name ?? "").trim().replace(/^@/, "").toLowerCase();
+    const target = sessions
+      .all()
+      .find((s) => s.archived_at == null && s.name.toLowerCase() === name && s.project_path === caller.project_path);
+    if (!target) return reply.code(404).send({ error: `no open terminal named '${name}' on this project` });
+    let ancestor = target.parent_id ? sessions.get(target.parent_id) : undefined;
+    for (let i = 0; ancestor && ancestor.id !== caller.id && i < 20; i++)
+      ancestor = ancestor.parent_id ? sessions.get(ancestor.parent_id) : undefined;
+    if (!ancestor || ancestor.id !== caller.id)
+      return reply.code(403).send({ error: "you can only close terminals you spawned" });
+    await tmux.killSession(target.id);
+    sessions.setStatus(target.id, "exited");
+    sessions.setArchived(target.id, Date.now());
+    broadcast({ type: "sessions_changed" });
+    return { ok: true, name: target.name };
+  });
+
   app.patch<{ Params: { id: string }; Body: { name?: string; pinned?: boolean } }>(
     "/api/sessions/:id",
     async (req, reply) => {

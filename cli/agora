@@ -443,6 +443,26 @@ async function spawn(argv) {
   }
 }
 
+/** Park a terminal this session spawned (archive: its conversation can be resumed). */
+async function close(argv) {
+  const { flags, positional } = parseArgs(argv);
+  const session = flags.session ?? env("SESSION_ID");
+  if (!session) fail("AGORA_SESSION_ID missing — run inside an agora session (or pass --session)");
+  const name = positional.join(" ").trim();
+  if (!name) fail("usage: agora close <name>");
+  try {
+    const res = await request(`/api/hooks/close`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Agora-Hook": secret() },
+      body: JSON.stringify({ session_id: session, name }),
+    });
+    if (!res.ok) fail(`close failed: ${res.status} ${await res.text()}`);
+    console.log(`closed ${name} (archived; the owner can reopen it from the canvas)`);
+  } catch (err) {
+    fail(`agora server unreachable on ${where()} (${err.cause?.code ?? err.message})`);
+  }
+}
+
 /** Claude Code Stop hook: deliver unread project-chat messages by blocking
  *  the stop with them as reason. Silent no-op when there's nothing (or the
  *  server is down) — never stall the agent. */
@@ -578,6 +598,9 @@ async function main() {
     case "spawn":
       await spawn(rest);
       break;
+    case "close":
+      await close(rest);
+      break;
     case "notify":
       await notify(rest);
       break;
@@ -616,6 +639,7 @@ async function main() {
           "  agora read [name] [--terminal|--full]          read a LINKED session without waking it",
           "  agora spawn <prompt…> [--model m] [--harness h] [--name n]",
           "                                                 summon a sub-agent session (canvas-linked)",
+          "  agora close <name>                             archive a terminal you spawned",
           "  agora plan                                     the shared plan: who is doing what",
           '  agora plan add "<what needs doing>"            add a task',
           "  agora plan claim|drop <id>                     take a task, or let it go",
