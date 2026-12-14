@@ -38,8 +38,8 @@ export interface UsageWindow {
 }
 
 export interface UsageAccount {
-  provider: "claude" | "codex";
-  /** Claude: the account id ("" = default). Codex: "codex". */
+  provider: "claude" | "codex" | "antigravity";
+  /** Claude: the account id ("" = default). Codex: "codex". Antigravity: "antigravity". */
   id: string;
   label: string;
   email: string | null;
@@ -357,6 +357,75 @@ async function fetchCodex(
   return { ...base, windows: parseCodexUsage(await res.json(), now), fetchedAt: now };
 }
 
+// --- Antigravity (Google AI plan) ----------------------------------------
+
+const execFileP = (file: string, args: string[], timeout: number) =>
+  new Promise<string>((resolve, reject) =>
+    execFile(file, args, { timeout, maxBuffer: 1 << 20 }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout)
+    )
+  );
+
+/** `agy usage --json`: model groups that each share a 5-hour and a weekly
+ *  limit, reported as the fraction REMAINING. Rendered as used percent. */
+export function parseAntigravityUsage(body: unknown): UsageWindow[] {
+  const out: UsageWindow[] = [];
+  const groups = (body as { command?: { data?: { groups?: unknown } } })?.command?.data?.groups;
+  if (!Array.isArray(groups)) return out;
+  for (const g of groups) {
+    const name = String(g?.name ?? "").replace(/ models?$/i, "").replace(/ and /g, " & ");
+    for (const b of Array.isArray(g?.buckets) ? g.buckets : []) {
+      const left = typeof b?.remaining_fraction === "number" ? b.remaining_fraction : null;
+      if (left === null || (b.window !== "5h" && b.window !== "weekly")) continue;
+      const p = Math.min(100, Math.max(0, Math.round((1 - left) * 100)));
+      const kind: UsageWindow["kind"] = b.window === "5h" ? "session" : "weekly";
+      out.push({
+        kind,
+        label: `${name} ${kind === "session" ? "5-hour" : "weekly"}`,
+        scope: name,
+        percent: p,
+        resetsAt: b.reset_time ? toEpoch(b.reset_time) : null,
+        active: false,
+        severity: severityOf(p),
+      });
+    }
+  }
+  // per group: the 5-hour window first, as in the other cards
+  return out.sort((x, y) => (x.scope ?? "").localeCompare(y.scope ?? "") || (x.kind === "session" ? -1 : 1) - (y.kind === "session" ? -1 : 1));
+}
+
+const ANTIGRAVITY_BASE: UsageAccount = {
+  provider: "antigravity",
+  id: "antigravity",
+  label: "Antigravity",
+  email: null,
+  plan: process.env.AGORA_ANTIGRAVITY_PLAN ?? "Google AI Pro",
+  loggedIn: false,
+  fetchedAt: null,
+  error: null,
+  windows: [],
+};
+
+async function fetchAntigravity(now: number): Promise<UsageAccount | null> {
+  // not installed: no card at all
+  if (!fs.existsSync(path.join(os.homedir(), ".local", "bin", "agy"))) return null;
+  let raw: string;
+  try {
+    raw = await execFileP(path.join(os.homedir(), ".local", "bin", "agy"), ["usage", "--json"], 30_000);
+  } catch (err) {
+    return { ...ANTIGRAVITY_BASE, error: `agy usage failed: ${String((err as Error).message).split("\n")[0]}` };
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return { ...ANTIGRAVITY_BASE, error: "not signed in — run `agy login` on this server" };
+  }
+  const windows = parseAntigravityUsage(body);
+  if (!windows.length) return { ...ANTIGRAVITY_BASE, error: "not signed in — run `agy login` on this server" };
+  return { ...ANTIGRAVITY_BASE, loggedIn: true, windows, fetchedAt: now };
+}
+
 // --- the poller ----------------------------------------------------------
 
 const cache = new Map<string, UsageAccount>();
@@ -394,6 +463,8 @@ export function snapshot(): UsageSnapshot {
   }
   const codex = cache.get(keyOf("codex", "codex"));
   if (codex) out.push(codex);
+  const agy = cache.get(keyOf("antigravity", "antigravity"));
+  if (agy) out.push(agy);
   return { accounts: out, polledAt };
 }
 
@@ -454,9 +525,25 @@ export function poll(now = Date.now()): Promise<UsageSnapshot> {
           });
         }
       })(),
+      (async () => {
+        const prev = cache.get(keyOf("antigravity", "antigravity"));
+        const r = await fetchAntigravity(now).catch(() => null);
+        if (!r) {
+          cache.delete(keyOf("antigravity", "antigravity"));
+          return;
+        }
+        cache.set(
+          keyOf("antigravity", "antigravity"),
+          r.error && prev ? { ...prev, error: r.error } : r
+        );
+      })(),
     ]);
     // drop accounts that were deleted since the last round
-    const live = new Set([...list.map((a) => keyOf("claude", a.id)), keyOf("codex", "codex")]);
+    const live = new Set([
+      ...list.map((a) => keyOf("claude", a.id)),
+      keyOf("codex", "codex"),
+      keyOf("antigravity", "antigravity"),
+    ]);
     for (const k of cache.keys()) if (!live.has(k)) cache.delete(k);
     polledAt = now;
     const snap = snapshot();

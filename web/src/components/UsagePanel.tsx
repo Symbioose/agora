@@ -90,7 +90,7 @@ export function WindowRow({ w, now, plan }: { w: UsageWindow; now: number; plan?
       <div className="flex items-baseline gap-2 text-[11px]">
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {w.label}
-          {plan && w.kind === "weekly" && (
+          {plan && w.kind === "weekly" && !w.scope && (
             <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-muted-foreground">
               {plan}
             </span>
@@ -123,7 +123,7 @@ function AccountCard({ a, now }: { a: UsageAccount; now: number }) {
       <div className="flex items-center gap-2">
         <HarnessIcon harness={a.provider} size={14} />
         <span className="min-w-0 flex-1 truncate text-xs font-medium">{a.label}</span>
-        {a.plan && !a.windows.some((w) => w.kind === "weekly") && (
+        {a.plan && !a.windows.some((w) => w.kind === "weekly" && !w.scope) && (
           <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-muted-foreground">
             {a.plan}
           </span>

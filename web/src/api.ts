@@ -124,7 +124,7 @@ export interface UsageWindow {
 
 /** Plan usage of one account — a Claude identity or the Codex login. */
 export interface UsageAccount {
-  provider: "claude" | "codex";
+  provider: "claude" | "codex" | "antigravity";
   id: string;
   label: string;
   email: string | null;
