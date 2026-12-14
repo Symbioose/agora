@@ -34,6 +34,7 @@ export const HARNESS_LABEL: Record<string, string> = {
   opencode: "opencode",
   gemini: "gemini",
   devin: "devin",
+  antigravity: "antigravity",
 };
 
 export const MODELS = ["default", "fable", "opus", "sonnet", "haiku"];

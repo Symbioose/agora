@@ -637,7 +637,7 @@ async function main() {
           "  agora board [n]                                read the board (last n messages)",
           '  agora send <name> "<message>"                  write to a LINKED session (wakes it)',
           "  agora read [name] [--terminal|--full]          read a LINKED session without waking it",
-          "  agora spawn <prompt…> [--model m] [--harness h] [--name n]",
+          "  agora spawn <prompt…> [--model m] [--harness claude|codex|opencode|gemini|devin|antigravity] [--name n]",
           "                                                 summon a sub-agent session (canvas-linked)",
           "  agora close <name>                             archive a terminal you spawned",
           "  agora plan                                     the shared plan: who is doing what",

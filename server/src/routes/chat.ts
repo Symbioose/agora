@@ -7,7 +7,7 @@ import { resolveLinked } from "./peek.js";
 
 /** Agent harnesses that can receive injected text as a prompt. NEVER a raw
  *  shell — injected text would execute as a command. */
-const INJECTABLE = new Set(["claude", "codex", "opencode", "gemini"]);
+const INJECTABLE = new Set(["claude", "codex", "opencode", "gemini", "antigravity"]);
 
 /** Provenance envelope. A line injected into a terminal is indistinguishable
  *  from hostile text unless it says where it comes from — agents have refused

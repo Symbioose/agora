@@ -47,6 +47,7 @@ const HARNESS_COMMANDS: Record<string, string> = {
   opencode: "opencode",
   gemini: "gemini",
   devin: "devin",
+  antigravity: "agy",
   shell: process.env.SHELL ?? "bash",
 };
 
@@ -194,6 +195,18 @@ export async function spawnSession(opts: {
     if (prompt) parts.push(shellQuote(prompt)); // opening prompt for the session
     finalCommand = parts.join(" ");
   }
+  if (opts.harness === "antigravity" && !opts.command) {
+    // Google Antigravity CLI (`agy`): every tool permission pre-approved, as
+    // asked. The model is whatever the spawner names, else AGORA_ANTIGRAVITY_MODEL,
+    // else agy's own default. The opening prompt goes in with -i so the session
+    // stays interactive.
+    const parts = ["agy --dangerously-skip-permissions"];
+    const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL;
+    if (model && /^[\w.:/-]+$/.test(model)) parts.push(`--model ${model}`);
+    const prompt = opts.text?.trim();
+    if (prompt) parts.push(`-i ${shellQuote(prompt)}`);
+    finalCommand = parts.join(" ");
+  }
   // Run through a per-session launcher script with a login shell: gets the
   // user's real PATH (~/.local/bin etc.) and avoids quoting pitfalls.
   const launcher = writeLauncher(id, finalCommand, {
@@ -239,7 +252,7 @@ export async function spawnSession(opts: {
   return row;
 }
 
-const INJECTABLE = new Set(["claude", "codex", "opencode", "gemini"]);
+const INJECTABLE = new Set(["claude", "codex", "opencode", "gemini", "antigravity"]);
 
 /** Strip ANSI/OSC escapes for plain-text pane previews. */
 function stripAnsi(s: string): string {
