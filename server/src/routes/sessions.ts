@@ -133,6 +133,30 @@ function pickMythName(): string {
   return `${base}-${i}`;
 }
 
+/** `agy` asks "do you trust this folder?" the first time it runs in one, and a
+ *  spawned agent has nobody to answer. It keeps the answers in settings.json,
+ *  so record the project there before launching. */
+function trustAntigravityFolder(dir: string): void {
+  const file = path.join(os.homedir(), ".gemini", "antigravity-cli", "settings.json");
+  try {
+    let settings: { trustedWorkspaces?: string[]; [k: string]: unknown } = {};
+    try {
+      settings = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      /* no file yet */
+    }
+    const list = Array.isArray(settings.trustedWorkspaces) ? settings.trustedWorkspaces : [];
+    if (list.includes(dir)) return;
+    settings.trustedWorkspaces = [...list, dir];
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n");
+    fs.renameSync(tmp, file);
+  } catch {
+    /* best effort: the worst case is the prompt, which a human can answer */
+  }
+}
+
 /** Create + start a session. Shared by the dashboard route and `agora spawn`
  *  (agents summoning sub-agents; parentId draws the canvas edge). */
 export async function spawnSession(opts: {
@@ -195,6 +219,7 @@ export async function spawnSession(opts: {
     if (prompt) parts.push(shellQuote(prompt)); // opening prompt for the session
     finalCommand = parts.join(" ");
   }
+  if (opts.harness === "antigravity") trustAntigravityFolder(opts.cwd);
   if (opts.harness === "antigravity" && !opts.command) {
     // Google Antigravity CLI (`agy`): every tool permission pre-approved, as
     // asked. The model is whatever the spawner names, else AGORA_ANTIGRAVITY_MODEL,
