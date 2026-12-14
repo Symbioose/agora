@@ -146,14 +146,6 @@ interface ClaudeCreds {
   plan: string | null;
 }
 
-/** "max" + "default_claude_max_20x" -> "Max 20x"; "pro" -> "Pro". */
-function planLabel(type: unknown, tier: unknown): string | null {
-  if (typeof type !== "string" || !type) return null;
-  const name = type[0].toUpperCase() + type.slice(1);
-  const mult = typeof tier === "string" ? /_(\d+x)$/.exec(tier)?.[1] : undefined;
-  return mult ? `${name} ${mult}` : name;
-}
-
 function readClaudeCreds(dir: string): ClaudeCreds | null {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, ".credentials.json"), "utf8"));
@@ -162,7 +154,7 @@ function readClaudeCreds(dir: string): ClaudeCreds | null {
     return {
       accessToken: String(o.accessToken),
       expiresAt: typeof o.expiresAt === "number" ? o.expiresAt : null,
-      plan: planLabel(o.subscriptionType, o.rateLimitTier),
+      plan: typeof o.subscriptionType === "string" ? o.subscriptionType : null,
     };
   } catch {
     return null;
