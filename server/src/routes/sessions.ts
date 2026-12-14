@@ -198,10 +198,10 @@ export async function spawnSession(opts: {
   if (opts.harness === "antigravity" && !opts.command) {
     // Google Antigravity CLI (`agy`): every tool permission pre-approved, as
     // asked. The model is whatever the spawner names, else AGORA_ANTIGRAVITY_MODEL,
-    // else agy's own default. The opening prompt goes in with -i so the session
+    // else Gemini 4 Neon (XHigh). The opening prompt goes in with -i so the session
     // stays interactive.
     const parts = ["agy --dangerously-skip-permissions"];
-    const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL;
+    const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL ?? "gemini-4-neon-xhigh";
     if (model && /^[\w.:/-]+$/.test(model)) parts.push(`--model ${model}`);
     const prompt = opts.text?.trim();
     if (prompt) parts.push(`-i ${shellQuote(prompt)}`);
