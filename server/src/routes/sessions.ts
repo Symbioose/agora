@@ -226,7 +226,7 @@ export async function spawnSession(opts: {
     // else Gemini 4 Neon (XHigh). The opening prompt goes in with -i so the session
     // stays interactive.
     const parts = ["agy --dangerously-skip-permissions"];
-    const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL ?? "gemini-4-neon-xhigh";
+    const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL ?? "gemini-4-neon-high";
     if (model && /^[\w.:/-]+$/.test(model)) parts.push(`--model ${model}`);
     const prompt = opts.text?.trim();
     if (prompt) parts.push(`-i ${shellQuote(prompt)}`);
