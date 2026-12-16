@@ -6,6 +6,7 @@ import {
   LayoutGridIcon,
   LogOutIcon,
   PlusIcon,
+  XIcon,
   SearchIcon,
   WaypointsIcon,
   LibraryIcon,
@@ -67,6 +68,7 @@ export function TopBar({
   unread,
   onMarkRead,
   onOpenProject,
+  onCloseProject,
   onNewProject,
   onOpenSession,
   onPalette,
@@ -88,6 +90,7 @@ export function TopBar({
   unread: number;
   onMarkRead: () => void;
   onOpenProject: (path: string) => void;
+  onCloseProject: (path: string) => void;
   onNewProject: () => void;
   onOpenSession: (id: string) => void;
   onPalette: () => void;
@@ -183,10 +186,15 @@ export function TopBar({
             const state = rollup(byProject.get(path) ?? []);
             const active = path === activeProject;
             return (
-              <Tooltip key={path}>
+              <div key={path} className="group/pill relative flex shrink-0 items-center">
+              <Tooltip>
                 <TooltipTrigger
                   render={
                     <button
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        onCloseProject(path);
+                      }}
                       type="button"
                       onClick={() => onOpenProject(path)}
                       aria-current={active ? "page" : undefined}
@@ -212,6 +220,18 @@ export function TopBar({
                 />
                 <TooltipPopup side="bottom">{state.label}</TooltipPopup>
               </Tooltip>
+              {paths.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={`Fermer ${projectName(path)}`}
+                  title="Fermer le projet (archive ses terminaux)"
+                  onClick={() => onCloseProject(path)}
+                  className="absolute right-1 hidden size-4 items-center justify-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground group-hover/pill:flex"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              )}
+              </div>
             );
           })}
         </div>

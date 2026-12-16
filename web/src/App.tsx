@@ -302,6 +302,35 @@ export default function App() {
     refresh();
   };
 
+  // retire a project from the top bar: archive every live terminal in it
+  const closeProject = async (path: string) => {
+    const live = sessionList.filter((x) => x.project_path === path && x.archived_at == null);
+    const name = path.split("/").filter(Boolean).pop() ?? path;
+    if (
+      !window.confirm(
+        live.length
+          ? `Fermer le projet « ${name} » ? ${live.length} terminal(aux) seront archivés (récupérables dans les archives).`
+          : `Retirer « ${name} » de la barre ?`
+      )
+    )
+      return;
+    await Promise.all(
+      live.map((x) =>
+        api.archiveSession(x.id).catch((e) =>
+          toast.error("Archive failed", { description: String(e) })
+        )
+      )
+    );
+    if (activeCanvasRef.current === path) {
+      const other =
+        sessionList.find((x) => x.archived_at == null && x.project_path !== path)?.project_path ??
+        projects.find((p) => p.path !== path)?.path;
+      if (other) setActiveCanvas(other);
+    }
+    if (live.some((x) => x.id === activeId)) setActiveId(null);
+    refresh();
+  };
+
   const unarchiveSession = async (id: string) => {
     await api.unarchiveSession(id).catch((e) =>
       toast.error("Could not restore the session", { description: String(e) })
@@ -413,6 +442,7 @@ export default function App() {
           unread={unread}
           onMarkRead={markInboxRead}
           onOpenProject={setActiveCanvas}
+          onCloseProject={closeProject}
           onNewProject={() => setNewProjectOpen(true)}
           onOpenSession={openSession}
           onPalette={() => setPaletteOpen(true)}
