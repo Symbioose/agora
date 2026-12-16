@@ -141,7 +141,7 @@ export function TopBar({
   }, [sessions]);
 
   return (
-    <header className="relative z-40 flex h-11 shrink-0 items-center gap-3 border-b border-border bg-card/60 px-3 backdrop-blur-xl">
+    <header className="relative z-40 flex h-11 shrink-0 items-center gap-3 rounded-b-2xl border-b border-border bg-card/40 px-3 backdrop-blur-xl">
       <div className="flex shrink-0 items-center gap-2 pl-0.5 pr-1">
         <Logo className="size-4 text-foreground" />
         <span className="text-sm font-medium tracking-tight max-sm:sr-only">agora</span>

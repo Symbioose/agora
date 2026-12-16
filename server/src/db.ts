@@ -340,10 +340,15 @@ export const chat = {
   /** A session only hears what is said AFTER it appears: without a cursor row it
    *  would be handed up to 50 old owner messages in one line. No-op if it has one. */
   initCursor(sessionId: string, project_path: string) {
+    // A session with no cursor row has never been delivered anything, so a direct
+    // message from the last day is still WAITING for it: start just before it.
     db.prepare(
       `INSERT OR IGNORE INTO chat_cursors (session_id, last_id)
-       VALUES (?, COALESCE((SELECT MAX(id) FROM chat_messages WHERE project_path = ?), 0))`
-    ).run(sessionId, project_path);
+       VALUES (?, COALESCE(
+         (SELECT MIN(id) - 1 FROM chat_messages WHERE to_session = ? AND created_at > ?),
+         (SELECT MAX(id) FROM chat_messages WHERE project_path = ?),
+         0))`
+    ).run(sessionId, sessionId, Date.now() - 24 * 3600e3, project_path);
   },
   /** Give back messages claimed by takeUnread when their delivery failed. Only
    *  if nobody advanced the cursor since (`claimedUpTo`). */

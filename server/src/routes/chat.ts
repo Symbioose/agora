@@ -107,31 +107,60 @@ function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
  *    it), a dead pane, or a composer the human is typing in.
  * Returns how many messages were delivered (0 = nothing to say, or not safe).
  */
-export function drainUnread(id: string, opts: { minAgeMs?: number } = {}): Promise<number> {
-  return withLock(id, async () => {
+export type DrainResult = {
+  n: number;
+  /** why nothing was typed (n === 0): shown to the sender, never guessed */
+  why?: "nothing" | "dead" | "dialog" | "typing" | "working" | "unsure" | "gone";
+};
+
+// tmux refuses `send-keys -l` past ~16 KB ("command too long"). A queue that
+// grew past that would fail on every retry, forever — so deliver in slices.
+const MAX_LINE_BYTES = 12_000;
+const MAX_BODY_CHARS = 3_000;
+
+export function drainUnread(id: string, opts: { minAgeMs?: number } = {}): Promise<DrainResult> {
+  return withLock(id, async (): Promise<DrainResult> => {
     const s = sessions.get(id);
-    if (!s || s.status !== "running" || s.archived_at != null || !INJECTABLE.has(s.harness)) return 0;
+    if (!s || s.status !== "running" || s.archived_at != null || !INJECTABLE.has(s.harness))
+      return { n: 0, why: "gone" };
     const waiting = chat.peekUnread(s.id, s.project_path, s.name);
-    if (!waiting.length) return 0;
-    if (opts.minAgeMs && !waiting.some((m) => Date.now() - m.created_at >= opts.minAgeMs!)) return 0;
-    if (await tmux.paneDead(s.id)) return 0;
+    if (!waiting.length) return { n: 0, why: "nothing" };
+    if (opts.minAgeMs && !waiting.some((m) => Date.now() - m.created_at >= opts.minAgeMs!))
+      return { n: 0, why: "nothing" };
+    if (await tmux.paneDead(s.id)) return { n: 0, why: "dead" };
     const kind = classifyPane(await tmux.captureScreen(s.id).catch(() => ""));
-    if (kind === "dialog" || kind === "typing") return 0;
-    if (s.harness === "claude" && kind === "working") return 0;
-    const msgs = chat.takeUnread(s.id, s.project_path, s.name); // claim
-    if (!msgs.length) return 0;
-    const line = msgs
-      .map((m) =>
-        envelope(m.author, m.body, m.harness === "user", m.to_session ? "addressed to you" : "project board", !!m.to_session)
-      )
-      .join(" ");
+    if (kind === "dialog") return { n: 0, why: "dialog" };
+    if (kind === "typing") return { n: 0, why: "typing" };
+    if (kind === "working") return { n: 0, why: "working" };
+    // Claude draws a `❯` composer: anything else (bash `!` mode, a /resume
+    // picker, a blank screen) is not provably a prompt, and the Enter we type
+    // could run text as a command or pick a menu entry.
+    if (s.harness === "claude" && kind !== "idle") return { n: 0, why: "unsure" };
+    const claimed = chat.takeUnread(s.id, s.project_path, s.name); // claim
+    if (!claimed.length) return { n: 0, why: "nothing" };
+    // fit a slice; whatever does not fit goes back to the queue for the next sweep
+    const lines: string[] = [];
+    let bytes = 0;
+    let k = 0;
+    for (const m of claimed) {
+      const body = m.body.length > MAX_BODY_CHARS ? `${m.body.slice(0, MAX_BODY_CHARS)} … [truncated — full text on the project board]` : m.body;
+      const l = envelope(m.author, body, m.harness === "user", m.to_session ? "addressed to you" : "project board", !!m.to_session);
+      if (k > 0 && bytes + l.length > MAX_LINE_BYTES) break;
+      lines.push(l);
+      bytes += l.length + 1;
+      k++;
+    }
+    if (k < claimed.length) chat.rewindCursor(s.id, claimed[k - 1].id, claimed[claimed.length - 1].id);
+    const sent = claimed.slice(0, k);
     try {
-      await tmux.sendLine(s.id, line);
+      await tmux.sendLine(s.id, lines.join(" "));
     } catch (err) {
-      chat.rewindCursor(s.id, msgs[0].id - 1, msgs[msgs.length - 1].id);
+      // sendLine clears its own text on failure, so giving the messages back
+      // cannot deliver them twice
+      chat.rewindCursor(s.id, sent[0].id - 1, sent[sent.length - 1].id);
       throw err;
     }
-    return msgs.length;
+    return { n: k };
   });
 }
 
@@ -139,18 +168,29 @@ async function deliverChat(opts: ChatRouting & {
   author: string;
   messageId?: number;
   channelLabel?: string;
-}): Promise<{ injected: string[]; deferred: string[] }> {
+}): Promise<{ injected: string[]; deferred: string[]; why: Record<string, string> }> {
   const targets = chatTargets(sessions.all(), opts);
   const injected: string[] = [];
   const deferred: string[] = [];
+  const why: Record<string, string> = {};
   await Promise.all(
     targets.map(async (s) => {
-      // not idle (claude, mid-turn): the Stop hook / watchdog delivers it
-      const n = injectableNow(s) ? await drainUnread(s.id).catch(() => 0) : 0;
-      (n > 0 ? injected : deferred).push(s.name);
+      // claude mid-turn: the Stop hook / watchdog delivers it
+      if (!injectableNow(s)) {
+        deferred.push(s.name);
+        why[s.name] = "working";
+        return;
+      }
+      const r = await drainUnread(s.id).catch(() => ({ n: 0, why: "dead" as const }));
+      // "nothing" = a concurrent drain already carried it: that IS delivered
+      if (r.n > 0 || r.why === "nothing") injected.push(s.name);
+      else {
+        deferred.push(s.name);
+        why[s.name] = r.why ?? "unsure";
+      }
     })
   );
-  return { injected, deferred };
+  return { injected, deferred, why };
 }
 
 /** Per-project agent chat. Two doors:

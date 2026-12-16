@@ -254,9 +254,13 @@ body {
 }
 
 /* ---- canvas (desktop) --------------------------------------------------- */
+.app-wallpaper {
+  background: var(--background) url("/wallpaper.png") center / cover no-repeat;
+}
+
 .canvas-flow {
   /* fixed wallpaper: it stays put while the canvas pans and zooms */
-  background: var(--background) url("/wallpaper.jpg") center / cover no-repeat;
+  background: transparent; /* the wallpaper is on the app root, so the top bar can show it */
 }
 
 /* Handles exist only as anchors for React Flow's edge machinery — links are

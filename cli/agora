@@ -300,10 +300,18 @@ async function ask(argv) {
   if (!res.ok) {
     fail(out.candidates ? `${out.error}: ${out.candidates.join(", ")}` : (out.error ?? `server answered ${res.status}`));
   }
+  const why = out.why?.[out.to];
+  const reasons = {
+    working: "it is mid-turn, it gets this when it finishes",
+    dialog: "it is showing a confirmation dialog, it gets this once that is answered",
+    typing: "its human is typing a message, it gets this when the prompt is empty",
+    unsure: "its screen is not at a clear prompt, agora retries every 10 s",
+    dead: "its terminal is not responding — it may never read this",
+  };
   console.log(
     out.injected?.length
       ? `delivered to ${out.to}`
-      : `queued for ${out.to} — it is mid-turn, it will get this when it finishes`
+      : `queued for ${out.to} — ${reasons[why] ?? "it will get this when it is ready"}`
   );
 }
 

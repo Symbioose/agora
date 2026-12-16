@@ -433,7 +433,7 @@ export default function App() {
 
   return (
     <TooltipProvider delay={350}>
-      <div className="flex h-[var(--app-height,100dvh)] min-h-0 flex-col">
+      <div className="app-wallpaper flex h-[var(--app-height,100dvh)] min-h-0 flex-col">
         <TopBar
           projects={projects}
           sessions={sessionList}

@@ -10,6 +10,10 @@ const cases = [
   ["a menu cursor on option 2 is a dialog", "Select model\n  1. Opus\n❯ 2. Sonnet", "dialog"],
   ["codex confirmation is a dialog", "Would you like to run the following command?\n  Press enter to confirm", "dialog"],
   ["a blank screen proves nothing", "\n\n", "unknown"],
+  ["prose ending in a question is not a dialog", "Voilà. Do you want to merge it now? (y/n)\n\n❯ \n  ⏵⏵ bypass permissions on", "idle"],
+  ["prose quoting the interrupt hint is not 'working'", "Le footer dit « esc to interrupt » quand ça tourne.\n❯ \n  ⏵⏵ bypass permissions on", "idle"],
+  ["an old numbered user message is not a menu", "❯ 1. corrige ça\n● fait\n❯ \n  ⏵⏵ bypass permissions on", "idle"],
+  ["bash prompt with no composer is unknown", "agora@host:~$ ", "unknown"],
 ];
 let bad = 0;
 for (const [name, pane, want] of cases) {

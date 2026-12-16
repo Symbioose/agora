@@ -2,13 +2,15 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import { config, logsDir } from "./config.js";
+import { composerText } from "./screen.js";
 
 const exec = promisify(execFile);
 
 const PREFIX = "agora-";
 
 function tmux(args: string[]) {
-  return exec("tmux", ["-L", config.tmuxSocket, ...args]);
+  // a wedged tmux must not hold an injection lock (or a sweep) forever
+  return exec("tmux", ["-L", config.tmuxSocket, ...args], { timeout: 5000 });
 }
 
 /** Exact-match target for a session (tmux prefix-matches bare names). */
@@ -114,29 +116,39 @@ export function attachArgs(id: string): { file: string; args: string[] } {
  *  one turn. */
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Type one line into a session and submit it. THROWS unless the line was
+ *  really submitted, and never leaves its own text behind in the composer: the
+ *  caller gives the messages back on a throw, so a half-delivered line would be
+ *  delivered twice (or leave the agent deaf behind a stuck composer). */
 export async function sendLine(id: string, text: string): Promise<void> {
   const line = text.replace(/\s*\n\s*/g, " ").trim();
   if (!line) return;
+  const t = `${target(id)}:`;
   // NB the trailing colon: bare `=session` fails pane resolution on this tmux
-  // ("can't find pane") while `=session:` resolves to its active pane. Every
-  // server-side injection silently failed on this until it was probed live.
-  await tmux(["send-keys", "-t", `${target(id)}:`, "-l", line]);
-  // A burst of literal keys trips the TUI's paste detection; an Enter glued to
-  // it is treated as a pasted newline, NOT a submit — the message then sits in
-  // the composer forever (observed on narrow canvas panes). Let the paste
-  // window close before pressing Enter, then verify the composer emptied.
-  await sleep(200);
-  await tmux(["send-keys", "-t", `${target(id)}:`, "Enter"]);
-  const probe = line.slice(0, 24);
-  for (let retry = 0; retry < 2; retry++) {
-    await sleep(400);
-    // plain capture (no -e): ANSI escapes would split the probe text
-    const pane = await tmux(["capture-pane", "-p", "-t", `${target(id)}:`, "-S", "-50"])
-      .then((r) => r.stdout)
-      .catch(() => "");
-    // collapse whitespace: the composer re-wraps at pane width mid-probe
-    if (!pane.replace(/\s+/g, " ").includes(`❯ ${probe}`)) return;
-    await tmux(["send-keys", "-t", `${target(id)}:`, "Enter"]);
+  // ("can't find pane") while `=session:` resolves to its active pane.
+  await tmux(["send-keys", "-t", t, "-l", line]); // nothing typed if this throws
+  const clear = () => tmux(["send-keys", "-t", t, "C-u"]).catch(() => {});
+  try {
+    // A burst of literal keys trips the TUI's paste detection; an Enter glued to
+    // it is a pasted newline, NOT a submit. Let the paste window close first.
+    await sleep(200);
+    await tmux(["send-keys", "-t", t, "Enter"]);
+    const probe = line.slice(0, 24);
+    for (let retry = 0; ; retry++) {
+      await sleep(400);
+      const pane = await tmux(["capture-pane", "-p", "-t", t])
+        .then((r) => r.stdout)
+        .catch(() => "");
+      const composer = composerText(pane);
+      // submitted = the composer no longer holds our text. (History above also
+      // shows `❯ <text>`, which is why only the composer line is looked at.)
+      if (composer === null || !composer.replace(/\s+/g, " ").includes(probe)) return;
+      if (retry >= 2) throw new Error("line typed but not submitted");
+      await tmux(["send-keys", "-t", t, "Enter"]);
+    }
+  } catch (err) {
+    await clear();
+    throw err;
   }
 }
 
