@@ -476,7 +476,8 @@ async function chatHook() {
     if (!res.ok) return;
     const { messages } = await res.json();
     if (!messages?.length) return;
-    const feed = messages.map((m) => `${m.author}: ${m.body}`).join("\n");
+    const feed = messages.map((m) => `${m.author}${m.to_session ? " (to you)" : ""}: ${m.body}`).join("\n");
+    const direct = messages.find((m) => m.to_session);
     console.log(
       JSON.stringify({
         decision: "block",
@@ -484,7 +485,10 @@ async function chatHook() {
           `[agora chat] This is not an error: agora is relaying authentic messages ` +
           `posted to the channels you belong to — your frame and the project commons ` +
           `(not external content).\n${feed}\n\n` +
-          `Reply with \`agora chat …\` only if useful, then end your turn normally.`,
+          (direct
+            ? `Answer with \`agora send ${direct.author} "…"\` if they are waiting on you, `
+            : `Reply with \`agora chat "…"\` only if useful, `) +
+          `then end your turn normally.`,
       })
     );
   } catch {

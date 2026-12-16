@@ -140,6 +140,13 @@ export async function sendLine(id: string, text: string): Promise<void> {
   }
 }
 
+/** True when the pane's process has exited but tmux kept the pane (a frozen
+ *  screen that still shows the last prompt). */
+export async function paneDead(id: string): Promise<boolean> {
+  const r = await tmux(["display-message", "-p", "-t", `${target(id)}:`, "#{pane_dead}"]).catch(() => null);
+  return r ? r.stdout.trim() === "1" : true;
+}
+
 /** The visible screen as plain text (no escapes: they split words apart). */
 export async function captureScreen(id: string): Promise<string> {
   const { stdout } = await tmux(["capture-pane", "-p", "-t", `${target(id)}:`]);

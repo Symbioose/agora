@@ -5,6 +5,7 @@ import { broadcast, addEventClient } from "../events.js";
 import { actingSession, allowedEmail, colorForEmail, ownerDisplayName } from "../auth.js";
 import { sendPush } from "../push.js";
 import { relaunchIfPending } from "./sessions.js";
+import { noteHook } from "../sessionActivity.js";
 
 export async function hookRoutes(app: FastifyInstance) {
   // Claude Code hook payloads arrive here (see claudeHooks.ts).
@@ -24,6 +25,7 @@ export async function hookRoutes(app: FastifyInstance) {
     if (claudeId && claudeId !== row.claude_session_id) {
       sessions.setClaudeSessionId(row.id, claudeId);
     }
+    noteHook(row.id);
     const state = classify(req.params.event, req.body ?? {});
     if (state && state !== row.agent_state) {
       sessions.setAgentState(row.id, state);

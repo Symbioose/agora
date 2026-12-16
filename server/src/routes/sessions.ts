@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { config } from "../config.js";
-import { projectSettings, sessions, type SessionRow } from "../db.js";
+import { chat, projectSettings, sessions, type SessionRow } from "../db.js";
 import * as tmux from "../tmux.js";
 import { bridgeSession } from "../ptyBridge.js";
 import { writeHookSettings, removeHookSettings } from "../claudeHooks.js";
@@ -103,9 +103,11 @@ function fleetRulesFor(name: string): string {
 /** What a spawned sub-agent must know: who its parent is and that finishing
  *  means REPORTING. Without it a child just stops, and the parent never hears. */
 function childBriefFor(parentName: string): string {
+  // the name is typed into a shell by the child: quote it, never trust its characters
+  const q = shellQuote(parentName);
   return (
     `You were spawned by the session "${parentName}". When your task is finished — or you are ` +
-    `blocked — report to them by RUNNING: agora send ${parentName} "<what you did, the result, ` +
+    `blocked — report to them by RUNNING: agora send ${q} "<what you did, the result, ` +
     `files touched>". Your reply in this terminal is seen by nobody. Report once, then stop; ` +
     `${parentName} will close you.`
   );
@@ -114,8 +116,8 @@ function childBriefFor(parentName: string): string {
 /** Harnesses with no system-prompt flag get the fleet protocol in front of the
  *  opening prompt instead — otherwise a codex/agy sub-agent has never heard of
  *  \`agora send\` and cannot report. */
-function promptWithFleet(opts: { text?: string; parentId?: string | null }, name: string): string {
-  const parent = opts.parentId ? sessions.get(opts.parentId) : undefined;
+function promptWithFleet(opts: { text?: string; parentId?: string | null; subAgent?: boolean }, name: string): string {
+  const parent = opts.subAgent && opts.parentId ? sessions.get(opts.parentId) : undefined;
   const task = opts.text?.trim() ?? "";
   return [fleetRulesFor(name), parent ? childBriefFor(parent.name) : "", task && `TASK: ${task}`]
     .filter(Boolean)
@@ -184,6 +186,25 @@ function trustAntigravityFolder(dir: string): void {
   }
 }
 
+/** Antigravity (`agy`): every tool permission pre-approved. Model = the
+ *  spawner's, else AGORA_ANTIGRAVITY_MODEL, else Gemini 4 Neon (High). The
+ *  opening prompt goes in with -i so the session stays interactive. */
+function agyCommand(model: string | undefined, prompt: string): string {
+  const parts = ["agy --dangerously-skip-permissions"];
+  const m = model ?? process.env.AGORA_ANTIGRAVITY_MODEL ?? "gemini-4-neon-high";
+  if (m && /^[\w.:/-]+$/.test(m)) parts.push(`--model ${m}`);
+  if (prompt) parts.push(`-i ${shellQuote(prompt)}`);
+  return parts.join(" ");
+}
+
+function codexCommand(o: { bypass: boolean; model?: string; prompt: string }): string {
+  const parts = ["codex"];
+  if (o.bypass) parts.push("--dangerously-bypass-approvals-and-sandbox");
+  if (o.model && /^[\w.:/-]+$/.test(o.model)) parts.push(`--model ${o.model}`);
+  if (o.prompt) parts.push(shellQuote(o.prompt));
+  return parts.join(" ");
+}
+
 /** Create + start a session. Shared by the dashboard route and `agora spawn`
  *  (agents summoning sub-agents; parentId draws the canvas edge). */
 export async function spawnSession(opts: {
@@ -196,6 +217,9 @@ export async function spawnSession(opts: {
   model?: string;
   mode?: string;
   parentId?: string | null;
+  /** Started by an agent through `agora spawn` (not a UI fork): it is told who
+   *  its parent is and that it must report back. A fork is the user's own. */
+  subAgent?: boolean;
   /** Sign in as a specific Claude account (its CLAUDE_CONFIG_DIR). Normally
    *  derived from the project; passed explicitly only by the login flow. */
   accountConfigDir?: string | null;
@@ -238,7 +262,7 @@ export async function spawnSession(opts: {
     // Working-tree rules, learnt BEFORE the first command. Every session on a
     // project shares one checkout, so this is the only thing standing between
     // agents and each other's uncommitted work.
-    const parentRow = opts.parentId ? sessions.get(opts.parentId) : undefined;
+    const parentRow = opts.subAgent && opts.parentId ? sessions.get(opts.parentId) : undefined;
     parts.push(
       `--append-system-prompt ${shellQuote(
         `${fleetRules} ${sharedTreeRules(opts.cwd)}${parentRow ? ` ${childBriefFor(parentRow.name)}` : ""}`
@@ -257,22 +281,17 @@ export async function spawnSession(opts: {
     // asked. The model is whatever the spawner names, else AGORA_ANTIGRAVITY_MODEL,
     // else Gemini 4 Neon (XHigh). The opening prompt goes in with -i so the session
     // stays interactive.
-    const parts = ["agy --dangerously-skip-permissions"];
-    const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL ?? "gemini-4-neon-high";
-    if (model && /^[\w.:/-]+$/.test(model)) parts.push(`--model ${model}`);
-    parts.push(`-i ${shellQuote(promptWithFleet(opts, name))}`);
-    finalCommand = parts.join(" ");
+    finalCommand = agyCommand(opts.model, opts.text || opts.subAgent ? promptWithFleet(opts, name) : "");
   }
   // Codex: the opening prompt is a positional argument. Until now `agora spawn
   // --harness codex "<task>"` dropped the task on the floor and started an empty
   // session. An agent-spawned codex also runs unattended, like a claude child.
   if (opts.harness === "codex" && !opts.command) {
-    const parts = ["codex"];
-    if (opts.parentId && opts.mode === "bypassPermissions")
-      parts.push("--dangerously-bypass-approvals-and-sandbox");
-    if (opts.model && /^[\w.:/-]+$/.test(opts.model)) parts.push(`--model ${opts.model}`);
-    parts.push(shellQuote(promptWithFleet(opts, name)));
-    finalCommand = parts.join(" ");
+    finalCommand = codexCommand({
+      bypass: !!opts.parentId && opts.mode === "bypassPermissions",
+      model: opts.model,
+      prompt: opts.text || opts.subAgent ? promptWithFleet(opts, name) : "",
+    });
   }
   // Run through a per-session launcher script with a login shell: gets the
   // user's real PATH (~/.local/bin etc.) and avoids quoting pitfalls.
@@ -300,6 +319,7 @@ export async function spawnSession(opts: {
           : ""
         : account,
   };
+  chat.initCursor(id, opts.cwd);
   await tmux.createSession({
     id,
     cwd: opts.cwd,
@@ -347,6 +367,15 @@ async function reviveTmux(row: SessionRow): Promise<void> {
     if (model) parts.push(`--model ${model}`);
     if (mode) parts.push(`--permission-mode ${mode}`);
     command = parts.join(" ");
+  } else if (row.harness === "codex" && /^codex(\s|$)/.test(row.command)) {
+    // never replay the opening task (it would be done, and reported, twice)
+    command = codexCommand({
+      bypass: row.command.includes("--dangerously-bypass-approvals-and-sandbox"),
+      model: / --model ([\w.:/-]+)/.exec(row.command)?.[1],
+      prompt: "",
+    });
+  } else if (row.harness === "antigravity" && row.command.startsWith("agy ")) {
+    command = agyCommand(/ --model ([\w.:/-]+)/.exec(row.command)?.[1], "");
   }
   const configDir = configDirFor(row.account ?? projectSettings.account(row.project_path));
   const tenantEnv = claudeEnvFor(row.project_path, row.harness);
@@ -688,6 +717,7 @@ export async function sessionRoutes(app: FastifyInstance) {
       model: body.model,
       mode: body.mode ?? "bypassPermissions",
       parentId: parent.id,
+      subAgent: true,
     });
     return { session: row };
   });

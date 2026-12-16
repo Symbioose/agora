@@ -337,6 +337,23 @@ export const chat = {
        ON CONFLICT(session_id) DO UPDATE SET last_id = MAX(chat_cursors.last_id, excluded.last_id)`
     ).run(sessionId, lastId);
   },
+  /** A session only hears what is said AFTER it appears: without a cursor row it
+   *  would be handed up to 50 old owner messages in one line. No-op if it has one. */
+  initCursor(sessionId: string, project_path: string) {
+    db.prepare(
+      `INSERT OR IGNORE INTO chat_cursors (session_id, last_id)
+       VALUES (?, COALESCE((SELECT MAX(id) FROM chat_messages WHERE project_path = ?), 0))`
+    ).run(sessionId, project_path);
+  },
+  /** Give back messages claimed by takeUnread when their delivery failed. Only
+   *  if nobody advanced the cursor since (`claimedUpTo`). */
+  rewindCursor(sessionId: string, toId: number, claimedUpTo: number) {
+    db.prepare(`UPDATE chat_cursors SET last_id = ? WHERE session_id = ? AND last_id = ?`).run(
+      toId,
+      sessionId,
+      claimedUpTo
+    );
+  },
   /** The project board — announcements plus the trace of every `agora ask`.
    *  The recipient's name is joined in so it can render "eos -> hecate". */
   board(project_path: string, limit = 200): ChatMessageRow[] {

@@ -1,10 +1,14 @@
-import { chat, sessions, type SessionRow } from "./db.js";
+import { chat, sessions } from "./db.js";
 import { broadcast } from "./events.js";
 import * as tmux from "./tmux.js";
-import { flushUnread } from "./routes/chat.js";
+import { drainUnread } from "./routes/chat.js";
+import { classifyPane } from "./screen.js";
+import { msSinceHook, forgetSession } from "./sessionActivity.js";
+
+export { classifyPane };
 
 /**
- * Message-delivery watchdog (claude sessions).
+ * Message-delivery watchdog.
  *
  * A Claude agent's state comes from lifecycle hooks, and two things leave it
  * wrong for good: pressing Esc to interrupt a turn fires NO Stop hook (state
@@ -13,58 +17,63 @@ import { flushUnread } from "./routes/chat.js";
  * — so the sender's report just vanishes. Observed live: an agent sitting at an
  * empty prompt while agora still showed it as "needs_approval".
  *
- * Every few seconds this looks at the terminal itself:
- *   - heal the state when the screen says idle on two checks in a row,
- *   - hand an idle session the messages that have been waiting for it.
- * It never types into a session that shows a working indicator or a dialog.
+ * Every few seconds, per session, this looks at the terminal itself:
+ *   - claude: heal the state to idle only when the screen has been the SAME
+ *     idle prompt on two checks in a row AND no hook has spoken for 20 s (a
+ *     parent whose sub-agent is running tools looks idle between hooks);
+ *   - any agent harness: hand the session the messages waiting for it
+ *     (drainUnread refuses a dialog, a dead pane, a half-typed prompt).
  */
 const EVERY_MS = 10_000;
-const MIN_AGE_MS = 8_000; // leave the normal Stop-hook delivery first go
-const idleLooks = new Map<string, number>();
+const MIN_AGE_MS = 8_000; // leave the normal send / Stop-hook delivery first go
+const HOOK_QUIET_MS = 20_000;
+const INJECTABLE = new Set(["claude", "codex", "opencode", "gemini", "antigravity"]);
 
-export type PaneKind = "working" | "dialog" | "idle" | "unknown";
+const seen = new Map<string, { screen: string; count: number }>();
+const sweeping = new Set<string>(); // never two sweeps on one session
 
-/** Classify a Claude Code screen. Pure — see deploy/gate-watchdog.mjs. */
-export function classifyPane(pane: string): PaneKind {
-  const tail = pane.split("\n").filter((l) => l.trim()).slice(-25).join("\n");
-  if (/esc to interrupt/i.test(tail)) return "working";
-  if (/Do you want to|Esc to cancel|❯\s*1\.\s/i.test(tail)) return "dialog";
-  if (/^❯/m.test(tail)) return "idle";
-  return "unknown";
-}
-
-async function sweepOne(s: SessionRow) {
-  const pane = await tmux.captureScreen(s.id).catch(() => "");
-  const kind = classifyPane(pane);
-  if (kind !== "idle") {
-    idleLooks.delete(s.id);
+async function sweepOne(id: string) {
+  const s = sessions.get(id);
+  if (!s || s.status !== "running" || s.archived_at != null || !INJECTABLE.has(s.harness)) {
+    seen.delete(id);
+    forgetSession(id);
     return;
   }
-  const looks = (idleLooks.get(s.id) ?? 0) + 1;
-  idleLooks.set(s.id, looks);
-  if (s.agent_state !== "idle") {
-    if (looks < 2) return; // one quiet frame is not proof
-    sessions.setAgentState(s.id, "idle");
-    broadcast({ type: "session_state", id: s.id, agent_state: "idle" }, { project: s.project_path });
-    console.log(`[watchdog] ${s.name}: state ${s.agent_state} -> idle (screen is at the prompt)`);
+  if (s.harness === "claude") {
+    const screen = await tmux.captureScreen(id).catch(() => "");
+    if (classifyPane(screen) !== "idle") {
+      seen.delete(id);
+    } else {
+      const prev = seen.get(id);
+      const count = prev && prev.screen === screen ? prev.count + 1 : 1;
+      seen.set(id, { screen, count });
+      const fresh = sessions.get(id); // the state may have moved while we looked
+      if (fresh && fresh.agent_state !== "idle" && count >= 2 && msSinceHook(id) >= HOOK_QUIET_MS) {
+        sessions.setAgentState(id, "idle");
+        broadcast({ type: "session_state", id, agent_state: "idle" }, { project: s.project_path });
+        console.log(`[watchdog] ${s.name}: state ${fresh.agent_state} -> idle (screen is at the prompt)`);
+      }
+    }
+    // a working / half-typed / unproven claude is served by its Stop hook instead
+    if (sessions.get(id)?.agent_state !== "idle") return;
   }
-  const waiting = chat
-    .peekUnread(s.id, s.project_path, s.name)
-    .some((m) => Date.now() - m.created_at >= MIN_AGE_MS);
-  if (waiting) {
-    const n = await flushUnread(s).catch((e) => {
-      console.warn(`[watchdog] ${s.name}: delivery failed: ${e}`);
-      return 0;
-    });
-    if (n) console.log(`[watchdog] ${s.name}: delivered ${n} queued message(s)`);
-  }
+  const n = await drainUnread(id, { minAgeMs: MIN_AGE_MS }).catch((e) => {
+    console.warn(`[watchdog] ${s.name}: delivery failed: ${e}`);
+    return 0;
+  });
+  if (n) console.log(`[watchdog] ${s.name}: delivered ${n} queued message(s)`);
 }
 
 export function startDeliveryWatchdog() {
+  // sessions that predate their cursor must not replay the whole history
+  for (const s of sessions.all()) chat.initCursor(s.id, s.project_path);
   setInterval(() => {
     for (const s of sessions.all()) {
-      if (s.harness !== "claude" || s.status !== "running" || s.archived_at != null) continue;
-      void sweepOne(s).catch(() => {});
+      if (s.status !== "running" || s.archived_at != null || sweeping.has(s.id)) continue;
+      sweeping.add(s.id);
+      void sweepOne(s.id)
+        .catch(() => {})
+        .finally(() => sweeping.delete(s.id));
     }
   }, EVERY_MS).unref();
 }

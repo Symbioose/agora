@@ -32,16 +32,24 @@ interface EdgeLike {
   target: string;
 }
 
-/** Session ids linked to this one by a canvas edge, in either direction. */
+/** Session ids linked to this one: by a canvas edge (either direction), and by
+ *  spawn — a parent and the sub-agents it started are always linked. The spawn
+ *  relation lives in `parent_id` only; the canvas draws it client-side and never
+ *  saves it, so reading edges alone left every parent/child pair "not linked"
+ *  and the child's final report was refused (403). */
 export function linkedSessionIds(project: string, sessionId: string): Set<string> {
   const out = new Set<string>();
+  const me = sessions.get(sessionId);
+  if (me) {
+    if (me.parent_id) out.add(me.parent_id);
+    for (const s of sessions.all()) if (s.parent_id === sessionId) out.add(s.id);
+  }
   const { data } = canvas.get(project);
-  if (!data) return out;
-  let doc: { nodes?: NodeLike[]; edges?: EdgeLike[] };
+  let doc: { nodes?: NodeLike[]; edges?: EdgeLike[] } = {};
   try {
-    doc = JSON.parse(data);
+    if (data) doc = JSON.parse(data);
   } catch {
-    return out;
+    doc = {};
   }
   const sessionOfNode = new Map<string, string>();
   for (const n of doc.nodes ?? []) {
@@ -88,12 +96,12 @@ export type Resolution =
 export function resolveLinked(me: SessionRow, name: string): Resolution {
   const linked = linkedSessionIds(me.project_path, me.id);
   const want = name.replace(/^@/, "").toLowerCase();
-  const matches = [...linked]
+  const live = [...linked]
     .map((id) => sessions.get(id))
-    .filter(
-      (s): s is SessionRow =>
-        !!s && s.status === "running" && s.archived_at == null && s.name.toLowerCase().startsWith(want)
-    );
+    .filter((s): s is SessionRow => !!s && s.status === "running" && s.archived_at == null);
+  // an exact name always wins: `fix-prod` must not be ambiguous with `fix-prod-2`
+  const exact = live.filter((s) => s.name.toLowerCase() === want);
+  const matches = exact.length ? exact : live.filter((s) => s.name.toLowerCase().startsWith(want));
   if (!matches.length) {
     // Deliberately the same answer whether the session does not exist, is dead,
     // or is simply not linked: "draw a link" is the actionable half either way,

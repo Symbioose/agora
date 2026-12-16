@@ -4,6 +4,7 @@ import { actingSession, scopeAllows } from "../auth.js";
 import { broadcast } from "../events.js";
 import * as tmux from "../tmux.js";
 import { resolveLinked } from "./peek.js";
+import { classifyPane } from "../screen.js";
 
 /** Agent harnesses that can receive injected text as a prompt. NEVER a raw
  *  shell — injected text would execute as a command. */
@@ -81,16 +82,57 @@ export function injectableNow(s: SessionRow): boolean {
   return s.agent_state === "idle";
 }
 
-/** Hand a session its queued messages NOW (watchdog path). One line for all of
- *  them — a burst of separate injections races the composer. */
-export async function flushUnread(s: SessionRow): Promise<number> {
-  const msgs = chat.takeUnread(s.id, s.project_path, s.name);
-  if (!msgs.length) return 0;
-  const line = msgs
-    .map((m) => envelope(m.author, m.body, m.harness === "user", m.to_session ? "addressed to you" : "project board", !!m.to_session))
-    .join(" ");
-  await tmux.sendLine(s.id, line);
-  return msgs.length;
+// One injection at a time per session. Two overlapping injections (a send racing
+// the watchdog) interleave their keystrokes in the same composer.
+const locks = new Map<string, Promise<unknown>>();
+function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const run = (locks.get(id) ?? Promise.resolve()).catch(() => {}).then(fn);
+  locks.set(id, run);
+  void run.finally(() => {
+    if (locks.get(id) === run) locks.delete(id);
+  }).catch(() => {});
+  return run;
+}
+
+/**
+ * Hand a session EVERYTHING that is waiting for it — the one door for injecting
+ * chat into a terminal (a send, or the watchdog).
+ *
+ *  - claims the messages first (atomic cursor move), so the Stop-hook channel
+ *    cannot deliver them a second time, and gives them back if typing fails —
+ *    never "marked read" without having been delivered;
+ *  - takes ALL unread, not just the newest: delivering only the latest let an
+ *    older queued message be skipped over for good;
+ *  - looks at the screen first: never into a dialog (the Enter would answer
+ *    it), a dead pane, or a composer the human is typing in.
+ * Returns how many messages were delivered (0 = nothing to say, or not safe).
+ */
+export function drainUnread(id: string, opts: { minAgeMs?: number } = {}): Promise<number> {
+  return withLock(id, async () => {
+    const s = sessions.get(id);
+    if (!s || s.status !== "running" || s.archived_at != null || !INJECTABLE.has(s.harness)) return 0;
+    const waiting = chat.peekUnread(s.id, s.project_path, s.name);
+    if (!waiting.length) return 0;
+    if (opts.minAgeMs && !waiting.some((m) => Date.now() - m.created_at >= opts.minAgeMs!)) return 0;
+    if (await tmux.paneDead(s.id)) return 0;
+    const kind = classifyPane(await tmux.captureScreen(s.id).catch(() => ""));
+    if (kind === "dialog" || kind === "typing") return 0;
+    if (s.harness === "claude" && kind === "working") return 0;
+    const msgs = chat.takeUnread(s.id, s.project_path, s.name); // claim
+    if (!msgs.length) return 0;
+    const line = msgs
+      .map((m) =>
+        envelope(m.author, m.body, m.harness === "user", m.to_session ? "addressed to you" : "project board", !!m.to_session)
+      )
+      .join(" ");
+    try {
+      await tmux.sendLine(s.id, line);
+    } catch (err) {
+      chat.rewindCursor(s.id, msgs[0].id - 1, msgs[msgs.length - 1].id);
+      throw err;
+    }
+    return msgs.length;
+  });
 }
 
 async function deliverChat(opts: ChatRouting & {
@@ -99,22 +141,16 @@ async function deliverChat(opts: ChatRouting & {
   channelLabel?: string;
 }): Promise<{ injected: string[]; deferred: string[] }> {
   const targets = chatTargets(sessions.all(), opts);
-  const inject = targets.filter(injectableNow);
-  const line = envelope(
-    opts.author,
-    opts.body,
-    opts.fromUser,
-    opts.channelLabel ?? (opts.toSession ? "addressed to you" : "project board"),
-    !!opts.toSession
+  const injected: string[] = [];
+  const deferred: string[] = [];
+  await Promise.all(
+    targets.map(async (s) => {
+      // not idle (claude, mid-turn): the Stop hook / watchdog delivers it
+      const n = injectableNow(s) ? await drainUnread(s.id).catch(() => 0) : 0;
+      (n > 0 ? injected : deferred).push(s.name);
+    })
   );
-  await Promise.allSettled(inject.map((s) => tmux.sendLine(s.id, line)));
-  // injected = read: the Stop-hook unread channel must not deliver it twice.
-  // Deferred targets keep their cursor — that channel IS their delivery.
-  if (opts.messageId) for (const s of inject) chat.advanceCursor(s.id, opts.messageId);
-  return {
-    injected: inject.map((s) => s.name),
-    deferred: targets.filter((s) => !injectableNow(s)).map((s) => s.name),
-  };
+  return { injected, deferred };
 }
 
 /** Per-project agent chat. Two doors:
