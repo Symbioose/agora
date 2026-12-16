@@ -120,14 +120,33 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *  really submitted, and never leaves its own text behind in the composer: the
  *  caller gives the messages back on a throw, so a half-delivered line would be
  *  delivered twice (or leave the agent deaf behind a stuck composer). */
+/** Thrown when our own text could not be cleared from the composer: the
+ *  caller must NOT give the messages back (the text is still there and would be
+ *  typed again on top of itself). */
+export class StuckComposerError extends Error {}
+
 export async function sendLine(id: string, text: string): Promise<void> {
   const line = text.replace(/\s*\n\s*/g, " ").trim();
   if (!line) return;
   const t = `${target(id)}:`;
+  const screen = () =>
+    tmux(["capture-pane", "-p", "-t", t])
+      .then((r) => r.stdout)
+      .catch(() => "");
   // NB the trailing colon: bare `=session` fails pane resolution on this tmux
   // ("can't find pane") while `=session:` resolves to its active pane.
   await tmux(["send-keys", "-t", t, "-l", line]); // nothing typed if this throws
-  const clear = () => tmux(["send-keys", "-t", t, "C-u"]).catch(() => {});
+  // Ctrl+U deletes ONE visual row of a wrapped draft, so a long line needs
+  // several; look again after each until the composer is empty.
+  const clear = async (): Promise<boolean> => {
+    for (let i = 0; i < 4 + Math.ceil(line.length / 40); i++) {
+      const c = composerText(await screen());
+      if (c === null || c === "" || /^Try ".*"$/.test(c)) return true;
+      await tmux(["send-keys", "-t", t, "C-u"]).catch(() => {});
+    }
+    const c = composerText(await screen());
+    return c === null || c === "" || /^Try ".*"$/.test(c);
+  };
   try {
     // A burst of literal keys trips the TUI's paste detection; an Enter glued to
     // it is a pasted newline, NOT a submit. Let the paste window close first.
@@ -136,18 +155,15 @@ export async function sendLine(id: string, text: string): Promise<void> {
     const probe = line.slice(0, 24);
     for (let retry = 0; ; retry++) {
       await sleep(400);
-      const pane = await tmux(["capture-pane", "-p", "-t", t])
-        .then((r) => r.stdout)
-        .catch(() => "");
-      const composer = composerText(pane);
+      const composer = composerText(await screen());
       // submitted = the composer no longer holds our text. (History above also
-      // shows `❯ <text>`, which is why only the composer line is looked at.)
-      if (composer === null || !composer.replace(/\s+/g, " ").includes(probe)) return;
+      // shows `❯ <text>`, which is why only the composer block is looked at.)
+      if (composer === null || !composer.includes(probe)) return;
       if (retry >= 2) throw new Error("line typed but not submitted");
       await tmux(["send-keys", "-t", t, "Enter"]);
     }
   } catch (err) {
-    await clear();
+    if (!(await clear())) throw new StuckComposerError(`could not clear the composer: ${err}`);
     throw err;
   }
 }

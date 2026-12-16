@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { config } from "../config.js";
+import { noteHook } from "../sessionActivity.js";
 import { chat, projectSettings, sessions, type SessionRow } from "../db.js";
 import * as tmux from "../tmux.js";
 import { bridgeSession } from "../ptyBridge.js";
@@ -320,6 +321,7 @@ export async function spawnSession(opts: {
         : account,
   };
   chat.initCursor(id, opts.cwd);
+  noteHook(id); // a new session has not been silent for long
   await tmux.createSession({
     id,
     cwd: opts.cwd,

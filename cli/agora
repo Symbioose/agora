@@ -307,6 +307,9 @@ async function ask(argv) {
     typing: "its human is typing a message, it gets this when the prompt is empty",
     unsure: "its screen is not at a clear prompt, agora retries every 10 s",
     dead: "its terminal is not responding — it may never read this",
+    retry: "delivery hit an error, agora retries every 10 s",
+    backlog: "it has older messages queued first, it gets them in order within a minute",
+    gone: "it is not running any more — it will never read this",
   };
   console.log(
     out.injected?.length

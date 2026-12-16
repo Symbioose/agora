@@ -109,8 +109,10 @@ function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
  */
 export type DrainResult = {
   n: number;
+  /** ids of the messages typed in this slice */
+  ids?: number[];
   /** why nothing was typed (n === 0): shown to the sender, never guessed */
-  why?: "nothing" | "dead" | "dialog" | "typing" | "working" | "unsure" | "gone";
+  why?: "nothing" | "dead" | "dialog" | "typing" | "working" | "unsure" | "gone" | "retry";
 };
 
 // tmux refuses `send-keys -l` past ~16 KB ("command too long"). A queue that
@@ -145,9 +147,10 @@ export function drainUnread(id: string, opts: { minAgeMs?: number } = {}): Promi
     for (const m of claimed) {
       const body = m.body.length > MAX_BODY_CHARS ? `${m.body.slice(0, MAX_BODY_CHARS)} … [truncated — full text on the project board]` : m.body;
       const l = envelope(m.author, body, m.harness === "user", m.to_session ? "addressed to you" : "project board", !!m.to_session);
-      if (k > 0 && bytes + l.length > MAX_LINE_BYTES) break;
+      const size = Buffer.byteLength(l); // tmux counts bytes, not characters
+      if (k > 0 && bytes + size > MAX_LINE_BYTES) break;
       lines.push(l);
-      bytes += l.length + 1;
+      bytes += size + 1;
       k++;
     }
     if (k < claimed.length) chat.rewindCursor(s.id, claimed[k - 1].id, claimed[claimed.length - 1].id);
@@ -156,11 +159,14 @@ export function drainUnread(id: string, opts: { minAgeMs?: number } = {}): Promi
       await tmux.sendLine(s.id, lines.join(" "));
     } catch (err) {
       // sendLine clears its own text on failure, so giving the messages back
-      // cannot deliver them twice
-      chat.rewindCursor(s.id, sent[0].id - 1, sent[sent.length - 1].id);
+      // cannot deliver them twice. If it could NOT clear it, the text is still in
+      // the composer: re-typing would stack a second copy on it.
+      if (!(err instanceof tmux.StuckComposerError))
+        chat.rewindCursor(s.id, sent[0].id - 1, sent[sent.length - 1].id);
+      else console.warn(`[chat] ${s.name}: ${err.message}`);
       throw err;
     }
-    return { n: k };
+    return { n: k, ids: sent.map((m) => m.id) };
   });
 }
 
@@ -175,18 +181,23 @@ async function deliverChat(opts: ChatRouting & {
   const why: Record<string, string> = {};
   await Promise.all(
     targets.map(async (s) => {
-      // claude mid-turn: the Stop hook / watchdog delivers it
+      // claude not idle: a hook state says so — but a stuck one is healed by the
+      // watchdog within ~20 s, so say what is true, not that it is "mid-turn"
       if (!injectableNow(s)) {
         deferred.push(s.name);
-        why[s.name] = "working";
+        why[s.name] =
+          s.agent_state === "needs_approval" ? "dialog" : s.agent_state === "unknown" ? "unsure" : "working";
         return;
       }
-      const r = await drainUnread(s.id).catch(() => ({ n: 0, why: "dead" as const }));
-      // "nothing" = a concurrent drain already carried it: that IS delivered
-      if (r.n > 0 || r.why === "nothing") injected.push(s.name);
+      const r = await drainUnread(s.id).catch((): DrainResult => ({ n: 0, why: "retry" }));
+      // "nothing": a concurrent drain already carried it. Otherwise only call it
+      // delivered if THIS message was in the slice that went out (a big backlog
+      // is delivered in slices, oldest first)
+      const carried = r.n > 0 && (!opts.messageId || !!r.ids?.includes(opts.messageId));
+      if (carried || r.why === "nothing") injected.push(s.name);
       else {
         deferred.push(s.name);
-        why[s.name] = r.why ?? "unsure";
+        why[s.name] = r.n > 0 ? "backlog" : (r.why ?? "unsure");
       }
     })
   );

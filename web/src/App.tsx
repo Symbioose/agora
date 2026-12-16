@@ -473,7 +473,7 @@ export default function App() {
               {active ? (
                 <motion.div
                   key={active.id}
-                  className="h-full"
+                  className="h-full bg-background"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
@@ -493,7 +493,7 @@ export default function App() {
               ) : mobileCompose ? (
                 <motion.div
                   key="compose"
-                  className="relative h-full"
+                  className="relative h-full bg-background"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
@@ -518,7 +518,7 @@ export default function App() {
               ) : (
                 <motion.div
                   key="wall"
-                  className="relative h-full"
+                  className="relative h-full bg-background"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
@@ -558,7 +558,7 @@ export default function App() {
             {active ? (
               <motion.div
                 key={active.id}
-                className="h-full"
+                className="h-full bg-background"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -578,7 +578,7 @@ export default function App() {
             ) : (
               <motion.div
                 key="home"
-                className="h-full"
+                className="h-full bg-background"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
