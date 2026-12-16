@@ -75,7 +75,18 @@ interface Props {
   /** Inline key bar (mobile). Canvas nodes disable it — a single floating
    *  bar above the dock drives the focused terminal instead. */
   quickKeys?: boolean;
+  /** Canvas zoom. Safari rasterises text inside a CSS-scaled layer at 1x and
+   *  stretches it (blurry). With a zoom we lay the terminal out at real size
+   *  (font × zoom) and counter-scale it, so the net transform is identity. */
+  zoom?: number;
 }
+
+const CRISP =
+  typeof navigator !== "undefined" &&
+  (new URLSearchParams(location.search).has("crisp") ||
+    (!new URLSearchParams(location.search).has("nocrisp") &&
+      /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent)));
+const BASE_FONT = 13.5;
 
 /** Imperative surface: upload a file through the terminal's own circuit (same
  *  path as drag-drop / paste — uploads to the VPS, types the path in), type
@@ -87,10 +98,30 @@ export interface TerminalHandle {
 }
 
 export const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalView(
-  { sessionId, onClose, quickKeys = true },
+  { sessionId, onClose, quickKeys = true, zoom: zoomProp },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  // debounced, quantised canvas zoom: each change re-lays the terminal out
+  const [zoom, setZoom] = useState(() =>
+    CRISP && zoomProp ? Math.min(4, Math.max(0.25, Math.round(zoomProp * 20) / 20)) : 1
+  );
+  useEffect(() => {
+    if (!CRISP || !zoomProp) return;
+    const q = Math.min(4, Math.max(0.25, Math.round(zoomProp * 20) / 20));
+    const t = setTimeout(() => setZoom(q), 200);
+    return () => clearTimeout(t);
+  }, [zoomProp]);
+  useEffect(() => {
+    const term = termRef.current;
+    if (!CRISP || !term) return;
+    term.options.fontSize = BASE_FONT * zoom;
+    requestAnimationFrame(() => {
+      fitRef.current?.fit();
+      term.refresh(0, term.rows - 1);
+    });
+  }, [zoom]);
   const termRef = useRef<Terminal | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -122,13 +153,14 @@ export const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalV
       cursorBlink: true,
       fontFamily:
         "'JetBrains Mono', 'Cascadia Code', 'SF Mono', ui-monospace, Consolas, monospace",
-      fontSize: 13.5,
+      fontSize: BASE_FONT * (CRISP ? zoom : 1),
       lineHeight: 1.25,
       scrollback: 0, // scrollback lives in tmux (mouse wheel is forwarded)
       theme: document.documentElement.classList.contains("dark") ? DARK : LIGHT,
     });
     termRef.current = term;
     const fit = new FitAddon();
+    fitRef.current = fit;
     term.loadAddon(fit);
     term.loadAddon(new SearchAddon());
     term.loadAddon(new WebLinksAddon());
@@ -628,7 +660,22 @@ export const TerminalView = forwardRef<TerminalHandle, Props>(function TerminalV
       >
         {/* fit() measures this element — it must have NO padding of its own,
             or the computed rows overflow the visible area */}
-        <div className="terminal-container h-full w-full overflow-hidden" ref={containerRef} />
+        <div className="h-full w-full overflow-hidden">
+          <div
+            className="terminal-container overflow-hidden"
+            ref={containerRef}
+            style={
+              CRISP && zoomProp
+                ? {
+                    width: `${zoom * 100}%`,
+                    height: `${zoom * 100}%`,
+                    transform: `scale(${1 / zoom})`,
+                    transformOrigin: "0 0",
+                  }
+                : { width: "100%", height: "100%" }
+            }
+          />
+        </div>
         {dropping && (
           <div className="pointer-events-none absolute inset-1 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/50 bg-primary/5">
             <p className="text-sm font-medium text-primary">Drop files — images paste into the session</p>

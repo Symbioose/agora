@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { toast } from "sonner";
-import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
+import { Handle, NodeResizer, useStore, Position, type NodeProps } from "@xyflow/react";
 import { Archive, GitFork, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/api";
@@ -22,6 +22,7 @@ const STATE_LABEL = {
 export const TerminalNode = memo(function TerminalNode({ id, data, selected }: NodeProps) {
   const ctx = useCanvasApi();
   const coarse = useMediaQuery({ pointer: "coarse" });
+  const zoom = useStore((s) => s.transform[2]);
   const sessionId = data.sessionId as string;
   const session = ctx.sessions.find((s) => s.id === sessionId);
   const [editing, setEditing] = useState(false);
@@ -187,6 +188,7 @@ export const TerminalNode = memo(function TerminalNode({ id, data, selected }: N
               ref={(h) => ctx.registerTerminal(sessionId, h)}
               sessionId={sessionId}
               quickKeys={!coarse}
+              zoom={zoom}
               onClose={() => ctx.removeNode(id)}
             />
           ) : (
