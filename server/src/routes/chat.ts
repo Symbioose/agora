@@ -74,6 +74,10 @@ export function chatTargets<T extends SessionRow>(all: T[], opts: ChatRouting): 
  *  busy agent has an imminent Stop hook, so the unread channel serves it the
  *  moment it finishes; a paused one gets it after the owner unblocks it. */
 export function injectableNow(s: SessionRow): boolean {
+  // Only claude reports its state (hooks) and has a Stop-hook channel. For the
+  // others the state is "unknown" forever, so waiting for "idle" meant their
+  // messages were queued for good and never arrived.
+  if (s.harness !== "claude" && s.agent_state === "unknown") return true;
   return s.agent_state === "idle";
 }
 

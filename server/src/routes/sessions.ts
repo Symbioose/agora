@@ -91,8 +91,35 @@ function fleetRulesFor(name: string): string {
       `(6) when a message is relayed into your terminal, answer only if you are genuinely the ` +
       `right one to, then end your turn and resume your own task — do not acknowledge for the ` +
       `sake of it, and never copy @ mentions quoted inside instructions; ` +
-      `(7) \`agora\` with no argument lists your other tools (notify, spawn, read, send, artifact, pc).`
+      `(7) \`agora\` with no argument lists your other tools (notify, spawn, read, send, artifact, pc); ` +
+      `(8) SUB-AGENTS. One you start with \`agora spawn\` reports back to you by \`agora send\`, ` +
+      `and you reach it the same way — \`agora send <name> "…"\`, NEVER \`agora chat "@name …"\` ` +
+      `(that goes to the board and reaches nobody). A message to a busy agent is queued and ` +
+      `delivered when it ends its turn. Once a sub-agent has reported, park it with ` +
+      `\`agora close <name>\` — never leave finished ones open.`
   );
+}
+
+/** What a spawned sub-agent must know: who its parent is and that finishing
+ *  means REPORTING. Without it a child just stops, and the parent never hears. */
+function childBriefFor(parentName: string): string {
+  return (
+    `You were spawned by the session "${parentName}". When your task is finished — or you are ` +
+    `blocked — report to them by RUNNING: agora send ${parentName} "<what you did, the result, ` +
+    `files touched>". Your reply in this terminal is seen by nobody. Report once, then stop; ` +
+    `${parentName} will close you.`
+  );
+}
+
+/** Harnesses with no system-prompt flag get the fleet protocol in front of the
+ *  opening prompt instead — otherwise a codex/agy sub-agent has never heard of
+ *  \`agora send\` and cannot report. */
+function promptWithFleet(opts: { text?: string; parentId?: string | null }, name: string): string {
+  const parent = opts.parentId ? sessions.get(opts.parentId) : undefined;
+  const task = opts.text?.trim() ?? "";
+  return [fleetRulesFor(name), parent ? childBriefFor(parent.name) : "", task && `TASK: ${task}`]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** The rules for a session running on a project's shared checkout. Each of
@@ -211,7 +238,12 @@ export async function spawnSession(opts: {
     // Working-tree rules, learnt BEFORE the first command. Every session on a
     // project shares one checkout, so this is the only thing standing between
     // agents and each other's uncommitted work.
-    parts.push(`--append-system-prompt ${shellQuote(`${fleetRules} ${sharedTreeRules(opts.cwd)}`)}`);
+    const parentRow = opts.parentId ? sessions.get(opts.parentId) : undefined;
+    parts.push(
+      `--append-system-prompt ${shellQuote(
+        `${fleetRules} ${sharedTreeRules(opts.cwd)}${parentRow ? ` ${childBriefFor(parentRow.name)}` : ""}`
+      )}`
+    );
     if (opts.model && /^[\w.-]+$/.test(opts.model)) parts.push(`--model ${opts.model}`);
     if (opts.mode === "bypassPermissions" || opts.mode === "acceptEdits")
       parts.push(`--permission-mode ${opts.mode}`);
@@ -228,8 +260,18 @@ export async function spawnSession(opts: {
     const parts = ["agy --dangerously-skip-permissions"];
     const model = opts.model ?? process.env.AGORA_ANTIGRAVITY_MODEL ?? "gemini-4-neon-high";
     if (model && /^[\w.:/-]+$/.test(model)) parts.push(`--model ${model}`);
-    const prompt = opts.text?.trim();
-    if (prompt) parts.push(`-i ${shellQuote(prompt)}`);
+    parts.push(`-i ${shellQuote(promptWithFleet(opts, name))}`);
+    finalCommand = parts.join(" ");
+  }
+  // Codex: the opening prompt is a positional argument. Until now `agora spawn
+  // --harness codex "<task>"` dropped the task on the floor and started an empty
+  // session. An agent-spawned codex also runs unattended, like a claude child.
+  if (opts.harness === "codex" && !opts.command) {
+    const parts = ["codex"];
+    if (opts.parentId && opts.mode === "bypassPermissions")
+      parts.push("--dangerously-bypass-approvals-and-sandbox");
+    if (opts.model && /^[\w.:/-]+$/.test(opts.model)) parts.push(`--model ${opts.model}`);
+    parts.push(shellQuote(promptWithFleet(opts, name)));
     finalCommand = parts.join(" ");
   }
   // Run through a per-session launcher script with a login shell: gets the

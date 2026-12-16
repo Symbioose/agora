@@ -436,7 +436,7 @@ async function spawn(argv) {
     const { session: child } = await res.json();
     console.log(
       `spawned ${child.name} (${child.harness}${flags.model ? `, ${flags.model}` : ""}) — id ${child.id}\n` +
-        `talk to it with: agora chat "@${child.name} …"`
+        `talk to it with: agora send ${child.name} "…" — it reports back to you the same way; park it with: agora close ${child.name}`
     );
   } catch (err) {
     fail(`agora server unreachable on ${where()} (${err.cause?.code ?? err.message})`);
