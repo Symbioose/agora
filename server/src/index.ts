@@ -12,6 +12,7 @@ import { config, openSignup, socketDir, socketPath } from "./config.js";
 import { initDb } from "./db.js";
 import { ensureTmuxServer } from "./tmux.js";
 import { sessionRoutes, backfillSessionAccounts } from "./routes/sessions.js";
+import { startDeliveryWatchdog } from "./watchdog.js";
 import { projectRoutes } from "./routes/projects.js";
 import { hookRoutes } from "./routes/hooks.js";
 import { canvasRoutes } from "./routes/canvas.js";
@@ -217,6 +218,7 @@ async function main() {
   await app.listen({ host: config.host, port: config.port });
   await backfillSessionAccounts();
   system.start();
+  startDeliveryWatchdog();
   usage.start();
 
   // A second door on a unix socket, for the agents' own traffic.

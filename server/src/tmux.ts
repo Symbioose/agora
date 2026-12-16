@@ -140,6 +140,12 @@ export async function sendLine(id: string, text: string): Promise<void> {
   }
 }
 
+/** The visible screen as plain text (no escapes: they split words apart). */
+export async function captureScreen(id: string): Promise<string> {
+  const { stdout } = await tmux(["capture-pane", "-p", "-t", `${target(id)}:`]);
+  return stdout;
+}
+
 /** Current pane content with escapes, for future replay use (M2+). */
 export async function capturePane(id: string, lines = 2000): Promise<string> {
   const { stdout } = await tmux([

@@ -304,7 +304,11 @@ export const chat = {
   },
   /** Messages this session hasn't seen yet (its own excluded); advances the
    *  read cursor, so every message is delivered exactly once. */
-  takeUnread(sessionId: string, project_path: string, author: string): ChatMessageRow[] {
+  /** Same selection as takeUnread, without moving the cursor. */
+  peekUnread(sessionId: string, project_path: string, author: string): ChatMessageRow[] {
+    return this.takeUnread(sessionId, project_path, author, false);
+  },
+  takeUnread(sessionId: string, project_path: string, author: string, advance = true): ChatMessageRow[] {
     const cursor =
       (db.prepare(`SELECT last_id FROM chat_cursors WHERE session_id = ?`).get(sessionId) as
         | { last_id: number }
@@ -324,7 +328,7 @@ export const chat = {
           ORDER BY id ASC LIMIT 50`
       )
       .all(project_path, cursor, author, sessionId) as ChatMessageRow[];
-    if (rows.length) this.advanceCursor(sessionId, rows[rows.length - 1].id);
+    if (advance && rows.length) this.advanceCursor(sessionId, rows[rows.length - 1].id);
     return rows;
   },
   advanceCursor(sessionId: string, lastId: number) {

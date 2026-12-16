@@ -81,6 +81,18 @@ export function injectableNow(s: SessionRow): boolean {
   return s.agent_state === "idle";
 }
 
+/** Hand a session its queued messages NOW (watchdog path). One line for all of
+ *  them — a burst of separate injections races the composer. */
+export async function flushUnread(s: SessionRow): Promise<number> {
+  const msgs = chat.takeUnread(s.id, s.project_path, s.name);
+  if (!msgs.length) return 0;
+  const line = msgs
+    .map((m) => envelope(m.author, m.body, m.harness === "user", m.to_session ? "addressed to you" : "project board", !!m.to_session))
+    .join(" ");
+  await tmux.sendLine(s.id, line);
+  return msgs.length;
+}
+
 async function deliverChat(opts: ChatRouting & {
   author: string;
   messageId?: number;
