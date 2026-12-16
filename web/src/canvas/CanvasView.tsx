@@ -1266,7 +1266,7 @@ function CanvasInner(
         >
           {/* literal color: var() is not valid inside an SVG fill attribute,
               which is how the color prop is applied (app is dark-only) */}
-          <Background variant={BackgroundVariant.Dots} gap={30} size={2.4} color="#77736b55" />
+          <Background variant={BackgroundVariant.Dots} gap={30} size={1.6} color="#ffffff22" />
           {!coarse && (
             <MiniMap
               pannable

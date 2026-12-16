@@ -255,7 +255,8 @@ body {
 
 /* ---- canvas (desktop) --------------------------------------------------- */
 .canvas-flow {
-  background: var(--background);
+  /* fixed wallpaper: it stays put while the canvas pans and zooms */
+  background: var(--background) url("/wallpaper.jpg") center / cover no-repeat;
 }
 
 /* Handles exist only as anchors for React Flow's edge machinery — links are
