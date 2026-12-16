@@ -212,7 +212,7 @@ export function TopBar({
                           state.pulse && "animate-status-pulse"
                         )}
                       />
-                      <span className={cn("max-w-40 truncate", active && "font-medium")}>
+                      <span className={cn("max-w-40 truncate pr-4", active && "font-medium")}>
                         {projectName(path)}
                       </span>
                     </button>
@@ -226,7 +226,7 @@ export function TopBar({
                   aria-label={`Fermer ${projectName(path)}`}
                   title="Fermer le projet (archive ses terminaux)"
                   onClick={() => onCloseProject(path)}
-                  className="absolute right-1 hidden size-4 items-center justify-center rounded-full bg-background/90 text-muted-foreground hover:text-foreground group-hover/pill:flex"
+                  className="absolute right-1 flex size-4 items-center justify-center rounded-full bg-background/90 text-muted-foreground opacity-50 hover:text-foreground hover:opacity-100"
                 >
                   <XIcon className="size-3" />
                 </button>
