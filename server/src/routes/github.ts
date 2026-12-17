@@ -11,12 +11,32 @@ const exec = promisify(execFile);
 export async function githubRoutes(app: FastifyInstance) {
   app.get("/api/github/repos", async (_req, reply) => {
     try {
+      // Owned repos + repos where the user is a collaborator or an org member.
       const { stdout } = await exec(
         "gh",
-        ["repo", "list", "--limit", "100", "--json", "nameWithOwner,description,updatedAt,isPrivate,url"],
-        { timeout: 20_000 }
+        [
+          "api",
+          "--paginate",
+          "-X",
+          "GET",
+          "user/repos",
+          "-f",
+          "affiliation=owner,collaborator,organization_member",
+          "-f",
+          "sort=updated",
+          "-f",
+          "per_page=100",
+          "--jq",
+          ".[] | {nameWithOwner: .full_name, description: (.description // \"\"), updatedAt: .updated_at, isPrivate: .private, url: .html_url}",
+        ],
+        { timeout: 30_000, maxBuffer: 20 * 1024 * 1024 }
       );
-      return { repos: JSON.parse(stdout) };
+      const repos = stdout
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+        .slice(0, 300);
+      return { repos };
     } catch (err) {
       const msg = String(err);
       if (/not logged|auth|ENOENT/i.test(msg)) {

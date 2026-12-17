@@ -47,6 +47,13 @@ export function NewProjectDialog({
     }
   }, [open, tab, repos]);
 
+  const q = query.trim().replace(/\/+$/, "");
+  const directUrl = /^https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(q)
+    ? q
+    : /^[\w.-]+\/[\w.-]+$/.test(q)
+      ? `https://github.com/${q}`
+      : null;
+
   const finish = (p: { path: string }) => {
     onOpenChange(false);
     setName("");
@@ -135,11 +142,21 @@ export function NewProjectDialog({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Filter your repos…"
+                  placeholder="Filter, or paste owner/repo or a GitHub URL…"
                 />
                 <div className="max-h-60 space-y-0.5 overflow-y-auto">
                   {repos === null && (
                     <p className="py-4 text-center text-xs text-muted-foreground">Loading…</p>
+                  )}
+                  {directUrl && (
+                    <button
+                      disabled={busy}
+                      onClick={() => importRepo({ url: directUrl })}
+                      className="flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left hover:bg-accent/60 disabled:opacity-50"
+                    >
+                      <span className="text-[13px] font-medium">Clone {directUrl.replace("https://github.com/", "")}</span>
+                      <span className="text-xs text-muted-foreground">{busy ? "Cloning…" : "Any repo you can access"}</span>
+                    </button>
                   )}
                   {(repos ?? [])
                     .filter((r) => r.nameWithOwner.toLowerCase().includes(query.toLowerCase()))
